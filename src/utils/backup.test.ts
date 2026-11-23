@@ -10,6 +10,9 @@ describe('parseBackup', () => {
       row2: [{ name: 'Maria', contribution: '250.5' }],
       historyList: [{ id: 'h1', timestamp: 1, title: 'x', row1Records: [], row2Records: [] }],
       rejectedPairs: ['a:::b'],
+      markedIds: ['a1', 7],
+      manualPairs: { a1: 'b1', a2: 5 },
+      settings: { hideZeroEntries: true },
       theme: 'dark',
     }));
     assert.equal(data.row1.length, 1);
@@ -18,6 +21,21 @@ describe('parseBackup', () => {
     assert.equal(data.historyList.length, 1);
     assert.deepEqual(data.rejectedPairs, ['a:::b']);
     assert.equal(data.theme, 'dark');
+    assert.deepEqual(data.markedIds, ['a1']);
+    assert.deepEqual(data.manualPairs, { a1: 'b1' });
+    assert.deepEqual(data.settings, { hideZeroEntries: true, thousandsSeparator: true });
+  });
+
+  it('leaves marks and settings empty for older backups', () => {
+    const data = parseBackup('{"row1":[]}');
+    assert.deepEqual(data.markedIds, []);
+    assert.equal(data.settings, undefined);
+    assert.equal(data.notes, undefined);
+  });
+
+  it('reads notes and drops broken ones', () => {
+    const data = parseBackup(JSON.stringify({ row1: [], notes: [{ id: 'n1', title: 'T', body: 'B', updatedAt: 1 }, { id: 2 }] }));
+    assert.deepEqual(data.notes, [{ id: 'n1', title: 'T', body: 'B', updatedAt: 1 }]);
   });
 
   it('accepts files saved with a byte-order mark', () => {

@@ -2,7 +2,8 @@ import { matchesHistoryDate, isInvalidRange, type DateMode } from '../utils/hist
 import { Button } from './ui/Button';
 import React, { useState } from 'react';
 import { HistorySession, deleteHistorySession, clearAllHistory } from '../utils/history';
-import { formatValue } from '../utils/matcher';
+import { useEscapeKey } from '../utils/useEscapeKey';
+import { useNumberFormat } from '../utils/useSettings';
 import {
   History,
   X,
@@ -31,6 +32,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onRefreshHistory,
   onRestoreSession,
 }) => {
+  const { value: formatValue } = useNumberFormat();
   const [searchKeyword, setSearchKeyword] = useState('');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [dateMode, setDateMode] = useState<DateMode>('all');
@@ -48,6 +50,9 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     | { type: 'clearAll' }
     | null
   >(null);
+
+  // Escape closes a pending confirmation first, then the dialog itself.
+  useEscapeKey(() => (confirmAction ? setConfirmAction(null) : onClose()), isOpen);
 
   if (!isOpen) return null;
 

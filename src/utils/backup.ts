@@ -1,5 +1,8 @@
 import type { DataEntry } from './matcher';
 import type { HistorySession } from './history';
+import { downloadBlob } from './download.ts';
+import { parseNotes, type Note } from './notes.ts';
+import { parseSettings, type AppSettings } from './settings.ts';
 
 export type AppTheme = 'system' | 'light' | 'dark';
 
@@ -9,9 +12,15 @@ export interface AppBackupData {
   row1: DataEntry[];
   row2: DataEntry[];
   rejectedPairs: string[];
+  /** Dataset A id -> Dataset B id links made by hand. */
+  manualPairs: Record<string, string>;
+  markedIds: string[];
+  /** Missing in backups made before notes existed. */
+  notes?: Note[];
   entryLabel: string;
   historyList: HistorySession[];
   theme?: AppTheme;
+  settings?: AppSettings;
 }
 
 export const STORAGE_PREFIX = 'data_differentiator_';
@@ -45,7 +54,15 @@ function toHistory(value: unknown): HistorySession[] {
   ).map(s => ({ ...s, row1Records: toEntries(s.row1Records), row2Records: toEntries(s.row2Records) }));
 }
 
-// Throws with a readable message when the file is not a usable backup.
+const toStrings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+const toStringMap = (value: unknown): Record<string, string> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).filter((pair): pair is [string, string] => typeof pair[1] === 'string'))
+    : {};
+
+/** Throws with a readable message when the file is not a usable backup. */
 export function parseBackup(text: string): AppBackupData {
   let parsed: unknown;
   try {
@@ -66,23 +83,19 @@ export function parseBackup(text: string): AppBackupData {
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : new Date().toISOString(),
     row1: toEntries(data.row1),
     row2: toEntries(data.row2),
-    rejectedPairs: Array.isArray(data.rejectedPairs) ? data.rejectedPairs.filter(k => typeof k === 'string') : [],
+    rejectedPairs: toStrings(data.rejectedPairs),
+    manualPairs: toStringMap(data.manualPairs),
+    markedIds: toStrings(data.markedIds),
+    notes: 'notes' in data ? parseNotes(data.notes) : undefined,
     entryLabel: typeof data.entryLabel === 'string' ? data.entryLabel : '',
     historyList: toHistory(data.historyList),
     theme,
+    settings: data.settings ? parseSettings(data.settings) : undefined,
   };
 }
 
 export function downloadJson(fileName: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(fileName, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
 }
 
 export function clearStoredAppData(storage: Storage = localStorage) {

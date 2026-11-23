@@ -1,0 +1,277 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, FilePlus2, FileText, Redo2, Save, Search, Trash2, Undo2, X } from 'lucide-react';
+import { Button } from './ui/Button';
+import { Note, noteTitle, searchNotes } from '../utils/notes';
+import { exportNotesPdf, exportNotesText } from '../utils/notesExport';
+import { TextHistory, emptyTextHistory, recordEdit, redoEdit, undoEdit } from '../utils/textHistory';
+
+interface Draft {
+  id: string | null;
+  title: string;
+  body: string;
+}
+
+type Content = Pick<Draft, 'title' | 'body'>;
+
+const BLANK: Draft = { id: null, title: '', body: '' };
+
+const formatDate = (time: number) => new Date(time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+interface NotesViewProps {
+  notes: Note[];
+  onSave: (note: Note) => void;
+  onDelete: (ids: string[]) => void;
+}
+
+export function NotesView({ notes, onSave, onDelete }: NotesViewProps) {
+  const [draft, setDraft] = useState<Draft>(BLANK);
+  const [history, setHistory] = useState<TextHistory<Content>>(emptyTextHistory);
+  const [query, setQuery] = useState('');
+  // The note the user asked to open while the current one still has unsaved changes.
+  const [pendingOpen, setPendingOpen] = useState<{ id: string | null } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const selectAll = useRef<HTMLInputElement>(null);
+  const savedTimer = useRef<number>(undefined);
+
+  const saved = notes.find(note => note.id === draft.id);
+  const hasText = (draft.title + draft.body).trim() !== '';
+  const dirty = saved ? saved.title !== draft.title || saved.body !== draft.body : hasText;
+  const visibleNotes = useMemo(() => searchNotes(notes, query), [notes, query]);
+  // Ignores notes that were deleted since they were ticked.
+  const selected = useMemo(() => notes.filter(note => selection.has(note.id)), [notes, selection]);
+  const allVisibleSelected = visibleNotes.length > 0 && visibleNotes.every(note => selection.has(note.id));
+  const exportList = selected.length > 0 ? selected : visibleNotes;
+
+  useEffect(() => {
+    if (selectAll.current) selectAll.current.indeterminate = selected.length > 0 && !allVisibleSelected;
+  }, [selected.length, allVisibleSelected]);
+
+  const toggleSelected = (id: string) => {
+    setConfirmDeleteSelected(false);
+    setSelection(current => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setConfirmDeleteSelected(false);
+    setSelection(current => {
+      const next = new Set(current);
+      for (const note of visibleNotes) {
+        if (allVisibleSelected) next.delete(note.id);
+        else next.add(note.id);
+      }
+      return next;
+    });
+  };
+
+  const deleteSelected = () => {
+    const ids = selected.map(note => note.id);
+    onDelete(ids);
+    if (draft.id && ids.includes(draft.id)) show(null);
+    setSelection(new Set());
+    setConfirmDeleteSelected(false);
+  };
+
+  const exportNotes = async (format: 'pdf' | 'txt') => {
+    if (exportList.length === 0) return;
+    setExporting(true);
+    try {
+      if (format === 'pdf') await exportNotesPdf(exportList);
+      else exportNotesText(exportList);
+    } catch (error) {
+      console.error('Notes export failed', error);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const show = (id: string | null) => {
+    const note = notes.find(item => item.id === id);
+    setDraft(note ? { id: note.id, title: note.title, body: note.body } : BLANK);
+    setHistory(emptyTextHistory());
+    setPendingOpen(null);
+    setConfirmDelete(false);
+  };
+
+  const open = (id: string | null) => {
+    if (id === draft.id && id !== null) return;
+    if (dirty) setPendingOpen({ id });
+    else show(id);
+  };
+
+  const edit = (change: Partial<Content>) => {
+    setHistory(current => recordEdit(current, { title: draft.title, body: draft.body }, Date.now()));
+    setDraft(current => ({ ...current, ...change }));
+    setJustSaved(false);
+  };
+
+  const undo = () => {
+    const step = undoEdit(history, { title: draft.title, body: draft.body });
+    if (!step) return;
+    setHistory(step.history);
+    setDraft(current => ({ ...current, ...step.value }));
+  };
+
+  const redo = () => {
+    const step = redoEdit(history, { title: draft.title, body: draft.body });
+    if (!step) return;
+    setHistory(step.history);
+    setDraft(current => ({ ...current, ...step.value }));
+  };
+
+  const save = () => {
+    if (!hasText) return false;
+    const id = draft.id ?? `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    onSave({ id, title: draft.title.trim(), body: draft.body, updatedAt: Date.now() });
+    setDraft(current => ({ ...current, id, title: current.title.trim() }));
+    setJustSaved(true);
+    window.clearTimeout(savedTimer.current);
+    savedTimer.current = window.setTimeout(() => setJustSaved(false), 2000);
+    return true;
+  };
+
+  const remove = () => {
+    if (draft.id) onDelete([draft.id]);
+    show(null);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') save();
+    else if (key === 'z' && !e.shiftKey) undo();
+    else if (key === 'y' || (key === 'z' && e.shiftKey)) redo();
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div className="notes-layout">
+      <aside className="notes-list" aria-label="Saved notes">
+        <div className="notes-list-head">
+          <div className="notes-search">
+            <Search size={15} />
+            <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key === 'Escape' && setQuery('')} placeholder="Search notes" aria-label="Search notes" />
+            {query && (
+              <Button onClick={() => setQuery('')} aria-label="Clear search" title="Clear search"><X size={14} /></Button>
+            )}
+          </div>
+          <Button className="primary-action" onClick={() => open(null)}><FilePlus2 size={16} />New</Button>
+        </div>
+        <div className="notes-bulk">
+          <label>
+            <input ref={selectAll} type="checkbox" checked={allVisibleSelected} disabled={visibleNotes.length === 0} onChange={toggleSelectAll} />
+            {selected.length > 0 ? `${selected.length} selected` : 'Select all'}
+          </label>
+          <div>
+            <Button
+              className="text-action"
+              disabled={exportList.length === 0 || exporting}
+              onClick={() => exportNotes('pdf')}
+              title={`Export ${exportList.length} ${selected.length ? 'selected' : ''} as PDF`}
+            >
+              <FileText size={14} />PDF
+            </Button>
+            <Button
+              className="text-action"
+              disabled={exportList.length === 0 || exporting}
+              onClick={() => exportNotes('txt')}
+              title={`Export ${exportList.length} ${selected.length ? 'selected' : ''} as a text file`}
+            >
+              <FileText size={14} />TXT
+            </Button>
+            <Button className="icon-button" disabled={selected.length === 0} onClick={() => setConfirmDeleteSelected(true)} title="Delete selected notes" aria-label="Delete selected notes">
+              <Trash2 size={16} />
+            </Button>
+          </div>
+        </div>
+        {confirmDeleteSelected && (
+          <div className="notes-confirm" role="alert">
+            <span>Delete {selected.length} {selected.length === 1 ? 'note' : 'notes'}?</span>
+            <div>
+              <Button className="text-action" onClick={() => setConfirmDeleteSelected(false)}>Cancel</Button>
+              <Button className="danger-action" onClick={deleteSelected}>Delete</Button>
+            </div>
+          </div>
+        )}
+        <div className="notes-items">
+          {visibleNotes.length === 0 ? (
+            <p className="notes-empty">{notes.length === 0 ? 'No saved notes yet.' : 'No notes match your search.'}</p>
+          ) : (
+            visibleNotes.map(note => (
+              <div key={note.id} className="note-row">
+                <input type="checkbox" checked={selection.has(note.id)} onChange={() => toggleSelected(note.id)} aria-label={`Select ${noteTitle(note)}`} />
+                <Button className="note-item" aria-current={note.id === draft.id} onClick={() => open(note.id)}>
+                  <strong>{noteTitle(note)}</strong>
+                  <span>{note.body.replace(/\s+/g, ' ').trim().slice(0, 80) || 'No text'}</span>
+                  <small>{formatDate(note.updatedAt)}</small>
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="notes-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</div>
+      </aside>
+
+      <section className="note-editor" onKeyDown={onKeyDown}>
+        <div className="note-toolbar">
+          <input
+            className="note-title"
+            value={draft.title}
+            onChange={e => edit({ title: e.target.value })}
+            placeholder="Note name"
+            aria-label="Note name"
+          />
+          <div className="note-tools">
+            <Button className="icon-button" onClick={undo} disabled={history.past.length === 0} title="Undo (Ctrl+Z)" aria-label="Undo note edit"><Undo2 size={18} /></Button>
+            <Button className="icon-button" onClick={redo} disabled={history.future.length === 0} title="Redo (Ctrl+Y)" aria-label="Redo note edit"><Redo2 size={18} /></Button>
+            {saved && (
+              confirmDelete ? (
+                <>
+                  <Button className="text-action" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+                  <Button className="danger-action" onClick={remove}>Delete</Button>
+                </>
+              ) : (
+                <Button className="icon-button" onClick={() => setConfirmDelete(true)} title="Delete note" aria-label="Delete note"><Trash2 size={18} /></Button>
+              )
+            )}
+            <Button className="primary-action" onClick={save} disabled={!hasText || (!dirty && !!saved)} title="Save (Ctrl+S)">
+              {justSaved ? <Check size={16} /> : <Save size={16} />}{justSaved ? 'Saved' : 'Save'}
+            </Button>
+          </div>
+        </div>
+
+        {pendingOpen && (
+          <div className="note-confirm" role="alert">
+            <span>This note has unsaved changes.</span>
+            <div>
+              <Button className="text-action" onClick={() => setPendingOpen(null)}>Keep editing</Button>
+              <Button className="text-action" onClick={() => show(pendingOpen.id)}>Discard</Button>
+              <Button className="primary-action" onClick={() => save() && show(pendingOpen.id)}>Save and continue</Button>
+            </div>
+          </div>
+        )}
+
+        <textarea
+          className="note-text"
+          value={draft.body}
+          onChange={e => edit({ body: e.target.value })}
+          placeholder="Start typing your note…"
+          aria-label="Note text"
+          spellCheck
+        />
+        <div className="note-status">
+          <span>{draft.body.length} characters</span>
+          <span>{dirty ? 'Unsaved changes' : saved ? `Saved ${formatDate(saved.updatedAt)}` : 'Empty note'}</span>
+        </div>
+      </section>
+    </div>
+  );
+}

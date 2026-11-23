@@ -1,393 +1,273 @@
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark, ClipboardPaste, Plus, Trash2 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { PageControls, PAGE_SIZE } from './PageControls';
-import React, { useState, useEffect, useRef } from 'react';
-import { DataEntry, formatValue } from '../utils/matcher';
-import { Plus, Trash2, ClipboardPaste } from 'lucide-react';
+import { DataEntry, cleanNumberInput } from '../utils/matcher';
+import { useNumberFormat } from '../utils/useSettings';
 
-interface RowDataEditorProps {
-  row1: DataEntry[];
-  row2: DataEntry[];
-  onUpdateRow1: (update: (list: DataEntry[]) => DataEntry[]) => void;
-  onUpdateRow2: (update: (list: DataEntry[]) => DataEntry[]) => void;
-  onEditField: (target: 'row1' | 'row2', id: string, field: 'name' | 'contribution', value: string | number) => void;
-  onOpenBulkImport: (targetGroup: 'row1' | 'row2') => void;
-  agency?: string;
-}
+type Target = 'row1' | 'row2';
+type Field = 'name' | 'contribution';
 
-/** Number field that keeps what the user is typing ("1.", "-", empty) instead of snapping back to 0. */
-const NumberCell: React.FC<{ value: number; onCommit: (value: number) => void; className?: string }> = ({ value, onCommit, className }) => {
+const cellInput =
+  'w-full px-2 py-1 bg-transparent hover:bg-slate-100/70 dark:hover:bg-slate-700/70 focus:bg-white dark:focus:bg-slate-900 focus:ring-1 focus:ring-blue-500 rounded text-xs text-slate-800 dark:text-slate-200 transition-colors';
+const formInput =
+  'px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-800 dark:text-slate-200';
+
+/** Number field that shows commas when idle and the plain number while it is being edited. */
+function NumberCell({ value, onCommit }: { value: number; onCommit: (value: number) => void }) {
+  const { plain } = useNumberFormat();
   const [draft, setDraft] = useState<string | null>(null);
+
+  const change = (text: string) => {
+    if (!/^-?[\d,]*\.?\d*$/.test(text)) return;
+    setDraft(text);
+    const parsed = parseFloat(text.replace(/,/g, ''));
+    if (!Number.isNaN(parsed)) onCommit(parsed);
+  };
+
   return (
     <input
-      type="number"
-      step="any"
-      value={draft ?? value}
-      onChange={e => {
-        setDraft(e.target.value);
-        const parsed = parseFloat(e.target.value);
-        if (!Number.isNaN(parsed)) onCommit(parsed);
+      type="text"
+      inputMode="decimal"
+      value={draft ?? plain(value)}
+      onFocus={e => {
+        const input = e.currentTarget;
+        setDraft(String(value));
+        requestAnimationFrame(() => input.select());
       }}
+      onChange={e => change(e.target.value)}
       onBlur={() => {
-        if (draft !== null && Number.isNaN(parseFloat(draft))) onCommit(0);
+        if (draft !== null && Number.isNaN(parseFloat(draft.replace(/,/g, '')))) onCommit(0);
         setDraft(null);
       }}
-      className={className}
+      onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+      aria-label="Value"
+      className={`${cellInput} font-mono tabular-nums text-right`}
     />
   );
-};
+}
 
-export const RowDataEditor: React.FC<RowDataEditorProps> = ({
-  row1,
-  row2,
-  onUpdateRow1,
-  onUpdateRow2,
-  onEditField,
-  onOpenBulkImport,
-}) => {
-  const [page1, setPage1] = useState(0);
-  const [page2, setPage2] = useState(0);
-  const prevLen1 = useRef(row1.length);
-  const prevLen2 = useRef(row2.length);
-  // When entries are added (e.g. a second bulk paste), jump to the last page so new rows are visible.
+interface EntryRowProps {
+  entry: DataEntry;
+  number: number;
+  marked: boolean;
+  onEdit: (id: string, field: Field, value: string | number) => void;
+  onDelete: (id: string) => void;
+  onToggleMark: (id: string) => void;
+}
+
+const EntryRow = memo(function EntryRow({ entry, number, marked, onEdit, onDelete, onToggleMark }: EntryRowProps) {
+  return (
+    <tr data-marked={marked || undefined} className="diff-row hover:bg-slate-50/60 dark:hover:bg-slate-800/60 transition-colors">
+      <td className="row-number">
+        <Button
+          className="row-mark"
+          aria-pressed={marked}
+          aria-label={`${marked ? 'Unmark' : 'Mark'} entry ${number}`}
+          title={marked ? 'Marked: click to unmark' : 'Click to mark this entry'}
+          onClick={() => onToggleMark(entry.id)}
+        >
+          <Bookmark size={14} fill={marked ? 'currentColor' : 'none'} />
+          <span>{number}</span>
+        </Button>
+      </td>
+      <td className="py-1 px-3">
+        <input
+          type="text"
+          value={entry.name}
+          onChange={e => onEdit(entry.id, 'name', e.target.value.replace(/\s{2,}/g, ' '))}
+          aria-label="Name"
+          className={`${cellInput} font-medium`}
+        />
+      </td>
+      <td className="py-1 px-3 font-mono">
+        <NumberCell value={entry.contribution} onCommit={value => onEdit(entry.id, 'contribution', value)} />
+      </td>
+      <td className="py-1 px-3 text-center">
+        <Button
+          onClick={() => onDelete(entry.id)}
+          className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded transition-colors"
+          title="Delete entry"
+          aria-label="Delete entry"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </Button>
+      </td>
+    </tr>
+  );
+});
+
+interface DatasetPanelProps {
+  title: string;
+  target: Target;
+  entries: DataEntry[];
+  markedIds: ReadonlySet<string>;
+  onUpdate: (target: Target, update: (list: DataEntry[]) => DataEntry[]) => void;
+  onEditField: (target: Target, id: string, field: Field, value: string | number) => void;
+  onToggleMark: (ids: string[]) => void;
+  onOpenBulkImport: (target: Target) => void;
+}
+
+function DatasetPanel({ title, target, entries, markedIds, onUpdate, onEditField, onToggleMark, onOpenBulkImport }: DatasetPanelProps) {
+  const { value: formatValue } = useNumberFormat();
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [page, setPage] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [markedOnly, setMarkedOnly] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const previousLength = useRef(entries.length);
+
+  // New entries are added at the end, so jump there to show them.
   useEffect(() => {
-    const last = Math.max(0, Math.ceil(row1.length / PAGE_SIZE) - 1);
-    setPage1(v => (row1.length > prevLen1.current ? last : Math.min(v, last)));
-    prevLen1.current = row1.length;
-  }, [row1.length]);
-  useEffect(() => {
-    const last = Math.max(0, Math.ceil(row2.length / PAGE_SIZE) - 1);
-    setPage2(v => (row2.length > prevLen2.current ? last : Math.min(v, last)));
-    prevLen2.current = row2.length;
-  }, [row2.length]);
-  const [newR1Name, setNewR1Name] = useState('');
-  const [newR1Amount, setNewR1Amount] = useState('');
-  const [newR2Name, setNewR2Name] = useState('');
-  const [newR2Amount, setNewR2Amount] = useState('');
-  const [confirmClearGroup, setConfirmClearGroup] = useState<'row1' | 'row2' | null>(null);
+    if (entries.length > previousLength.current) setPage(Number.MAX_SAFE_INTEGER);
+    previousLength.current = entries.length;
+  }, [entries.length]);
 
-  const handleAddRow1 = (e: React.FormEvent) => {
+  const markedCount = useMemo(() => entries.reduce((n, entry) => n + (markedIds.has(entry.id) ? 1 : 0), 0), [entries, markedIds]);
+  const total = useMemo(() => entries.reduce((sum, entry) => sum + (entry.contribution || 0), 0), [entries]);
+
+  // Row numbers always follow the full list, also while only marked entries are shown.
+  const rows = useMemo(() => {
+    const numbered = entries.map((entry, index) => ({ entry, number: index + 1 }));
+    return markedOnly ? numbered.filter(row => markedIds.has(row.entry.id)) : numbered;
+  }, [entries, markedIds, markedOnly]);
+
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
+
+  const edit = useCallback((id: string, field: Field, value: string | number) => onEditField(target, id, field, value), [onEditField, target]);
+  const remove = useCallback((id: string) => onUpdate(target, list => list.filter(item => item.id !== id)), [onUpdate, target]);
+  const mark = useCallback((id: string) => onToggleMark([id]), [onToggleMark]);
+
+  const addEntry = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = newR1Name.trim().replace(/\s+/g, ' ');
+    const cleanName = name.trim().replace(/\s+/g, ' ');
     if (!cleanName) return;
-    const amount = parseFloat(newR1Amount.replace(/,/g, '')) || 0;
-    const newRecord: DataEntry = {
-      id: `r1_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    const entry: DataEntry = {
+      id: `${target}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: cleanName,
-      contribution: amount,
+      contribution: cleanNumberInput(amount),
     };
-    onUpdateRow1(list => [...list, newRecord]);
-    setNewR1Name('');
-    setNewR1Amount('');
-  };
-
-  const handleAddRow2 = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = newR2Name.trim().replace(/\s+/g, ' ');
-    if (!cleanName) return;
-    const amount = parseFloat(newR2Amount.replace(/,/g, '')) || 0;
-    const newRecord: DataEntry = {
-      id: `r2_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      name: cleanName,
-      contribution: amount,
-    };
-    onUpdateRow2(list => [...list, newRecord]);
-    setNewR2Name('');
-    setNewR2Amount('');
-  };
-
-  const updateRow1Field = (id: string, field: 'name' | 'contribution', value: string | number) => {
-    const finalVal = field === 'name' ? String(value).replace(/\s{2,}/g, ' ') : value;
-    onEditField('row1', id, field, finalVal);
-  };
-
-  const updateRow2Field = (id: string, field: 'name' | 'contribution', value: string | number) => {
-    const finalVal = field === 'name' ? String(value).replace(/\s{2,}/g, ' ') : value;
-    onEditField('row2', id, field, finalVal);
-  };
-
-  const deleteRow1 = (id: string) => {
-    onUpdateRow1(list => list.filter(item => item.id !== id));
-  };
-
-  const deleteRow2 = (id: string) => {
-    onUpdateRow2(list => list.filter(item => item.id !== id));
+    onUpdate(target, list => [...list, entry]);
+    setName('');
+    setAmount('');
+    setMarkedOnly(false);
+    nameInput.current?.focus();
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs flex flex-col h-full overflow-hidden">
-        <div className="p-4 bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-              Dataset A
-            </h3>
-          </div>
-          <div className="flex items-center gap-2">
-            {row1.length > 0 && (
-              confirmClearGroup === 'row1' ? (
-                <div className="flex items-center gap-1">
-                  <Button
-                    onClick={() => {
-                      onUpdateRow1(() => []);
-                      setConfirmClearGroup(null);
-                    }}
-                    className="px-2 py-0.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded font-semibold transition-colors"
-                  >
-                    Clear All?
-                  </Button>
-                  <Button
-                    onClick={() => setConfirmClearGroup(null)}
-                    className="px-1.5 py-0.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-                  >
-                    No
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  onClick={() => setConfirmClearGroup('row1')}
-                  className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded transition-colors"
-                  title="Clear all records in Dataset A"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              )
-            )}
+    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs flex flex-col h-full overflow-hidden">
+      <div className="p-4 bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+        <h3 className="font-bold text-slate-800 dark:text-slate-200 text-sm">{title}</h3>
+        <div className="flex items-center gap-2">
+          {(markedCount > 0 || markedOnly) && (
             <Button
-              onClick={() => onOpenBulkImport('row1')}
-              className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg font-medium flex items-center gap-1.5 transition-colors shadow-2xs"
+              className="chip-toggle"
+              aria-pressed={markedOnly}
+              onClick={() => { setMarkedOnly(on => !on); setPage(0); }}
+              title="Show only the marked entries"
             >
-              <ClipboardPaste className="w-3.5 h-3.5" />
-              <span>Bulk Paste</span>
+              <Bookmark size={13} />Marked ({markedCount})
             </Button>
-            <span className="text-xs px-2 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono font-semibold rounded">
-              {row1.length}
-            </span>
-          </div>
-        </div>
-
-        <form onSubmit={handleAddRow1} className="p-3 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700 flex items-center gap-2">
-          <input
-            type="text"
-            placeholder="Name"
-            value={newR1Name}
-            onChange={e => setNewR1Name(e.target.value)}
-            className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-800 dark:text-slate-200"
-          />
-          <div className="relative w-32 shrink-0">
-            <input
-              type="text"
-              placeholder="Value"
-              value={newR1Amount}
-              onChange={e => setNewR1Amount(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono text-slate-800 dark:text-slate-200"
-            />
-          </div>
-          <Button
-            type="submit"
-            className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 transition-all shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add</span>
-          </Button>
-        </form>
-
-        <div className="flex-1 overflow-y-auto max-h-[500px]">
-          {row1.length === 0 ? (
-            <div className="p-8 text-center text-slate-400">
-              <p className="text-xs font-medium">No records in Dataset A</p>
-              <p className="text-[11px] text-slate-400 mt-1">
-                Type an entry above or click Bulk Paste to import from Excel or table data.
-              </p>
+          )}
+          {entries.length > 0 && (confirmClear ? (
+            <div className="flex items-center gap-1">
+              <Button
+                onClick={() => { onUpdate(target, () => []); setConfirmClear(false); }}
+                className="px-2 py-0.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded font-semibold transition-colors"
+              >
+                Clear all?
+              </Button>
+              <Button onClick={() => setConfirmClear(false)} className="px-1.5 py-0.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                No
+              </Button>
             </div>
           ) : (
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] sticky top-0 z-10 border-b border-slate-200 dark:border-slate-700">
-                <tr>
-                  <th className="py-2 px-3 w-8">#</th>
-                  <th className="py-2 px-3">Name</th>
-                  <th className="py-2 px-3 w-36">Value</th>
-                  <th className="py-2 px-3 w-10 text-center"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {row1.slice(page1 * PAGE_SIZE, (page1 + 1) * PAGE_SIZE).map((rec, idx) => (
-                  <tr key={rec.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/60 transition-colors">
-                    <td className="py-2 px-3 text-slate-400 font-mono text-[11px]">
-                      {page1 * PAGE_SIZE + idx + 1}
-                    </td>
-                    <td className="py-1 px-3">
-                      <input
-                        type="text"
-                        value={rec.name}
-                        onChange={e => updateRow1Field(rec.id, 'name', e.target.value)}
-                        className="w-full px-2 py-1 bg-transparent hover:bg-slate-100/70 dark:hover:bg-slate-700/70 focus:bg-white dark:focus:bg-slate-900 focus:ring-1 focus:ring-blue-500 rounded text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors"
-                      />
-                    </td>
-                    <td className="py-1 px-3 font-mono">
-                      <NumberCell value={rec.contribution} onCommit={value => updateRow1Field(rec.id, 'contribution', value)} className="w-full px-2 py-1 bg-transparent hover:bg-slate-100/70 dark:hover:bg-slate-700/70 focus:bg-white dark:focus:bg-slate-900 focus:ring-1 focus:ring-blue-500 rounded text-xs text-slate-800 dark:text-slate-200 font-mono tabular-nums transition-colors" />
-                    </td>
-                    <td className="py-1 px-3 text-center">
-                      <Button
-                        onClick={() => deleteRow1(rec.id)}
-                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded transition-colors"
-                        title="Delete entry"
-                        aria-label="Delete entry"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        <PageControls page={page1} count={row1.length} onChange={setPage1} />
-        <div className="p-3 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center text-xs">
-          <span className="text-slate-500 dark:text-slate-400 font-medium">Dataset A Subtotal:</span>
-          <span className="font-bold text-slate-800 dark:text-slate-200 font-mono tabular-nums">
-            {formatValue(row1.reduce((sum, r) => sum + (r.contribution || 0), 0))}
+            <Button
+              onClick={() => setConfirmClear(true)}
+              className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded transition-colors"
+              title={`Clear all entries in ${title}`}
+              aria-label={`Clear all entries in ${title}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          ))}
+          <Button
+            onClick={() => onOpenBulkImport(target)}
+            className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg font-medium flex items-center gap-1.5 transition-colors shadow-2xs"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            <span>Bulk Paste</span>
+          </Button>
+          <span className="text-xs px-2 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono font-semibold rounded">
+            {entries.length}
           </span>
         </div>
       </div>
 
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs flex flex-col h-full overflow-hidden">
-        <div className="p-4 bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-              Dataset B
-            </h3>
-          </div>
-          <div className="flex items-center gap-2">
-            {row2.length > 0 && (
-              confirmClearGroup === 'row2' ? (
-                <div className="flex items-center gap-1">
-                  <Button
-                    onClick={() => {
-                      onUpdateRow2(() => []);
-                      setConfirmClearGroup(null);
-                    }}
-                    className="px-2 py-0.5 text-xs bg-red-600 hover:bg-red-700 text-white rounded font-semibold transition-colors"
-                  >
-                    Clear All?
-                  </Button>
-                  <Button
-                    onClick={() => setConfirmClearGroup(null)}
-                    className="px-1.5 py-0.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-                  >
-                    No
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  onClick={() => setConfirmClearGroup('row2')}
-                  className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded transition-colors"
-                  title="Clear all records in Dataset B"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              )
+      <form onSubmit={addEntry} className="p-3 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700 flex items-center gap-2">
+        <input ref={nameInput} type="text" placeholder="Name" aria-label={`New ${title} name`} value={name} onChange={e => setName(e.target.value)} className={`${formInput} flex-1 min-w-0`} />
+        <input type="text" inputMode="decimal" placeholder="Value" aria-label={`New ${title} value`} value={amount} onChange={e => setAmount(e.target.value)} className={`${formInput} w-32 shrink-0 font-mono`} />
+        <Button type="submit" className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 transition-all shadow-xs">
+          <Plus className="w-3.5 h-3.5" />
+          <span>Add</span>
+        </Button>
+      </form>
+
+      <div className="flex-1 overflow-y-auto max-h-[500px]">
+        {rows.length === 0 ? (
+          <div className="p-8 text-center text-slate-400">
+            <p className="text-xs font-medium">{markedOnly ? 'No marked entries' : `No records in ${title}`}</p>
+            {!markedOnly && (
+              <p className="text-[11px] text-slate-400 mt-1">Type an entry above or click Bulk Paste to import from Excel or a table.</p>
             )}
-            <Button
-              onClick={() => onOpenBulkImport('row2')}
-              className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg font-medium flex items-center gap-1.5 transition-colors shadow-2xs"
-            >
-              <ClipboardPaste className="w-3.5 h-3.5" />
-              <span>Bulk Paste</span>
-            </Button>
-            <span className="text-xs px-2 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono font-semibold rounded">
-              {row2.length}
-            </span>
           </div>
-        </div>
+        ) : (
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] sticky top-0 z-10 border-b border-slate-200 dark:border-slate-700">
+              <tr>
+                <th className="py-2 px-3 w-16 text-center" title="Click the bookmark on a row to mark it.">#</th>
+                <th className="py-2 px-3">Name</th>
+                <th className="py-2 px-3 w-36 text-right">Value</th>
+                <th className="py-2 px-3 w-10" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {rows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(({ entry, number }) => (
+                <EntryRow
+                  key={entry.id}
+                  entry={entry}
+                  number={number}
+                  marked={markedIds.has(entry.id)}
+                  onEdit={edit}
+                  onDelete={remove}
+                  onToggleMark={mark}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
-        <form onSubmit={handleAddRow2} className="p-3 bg-slate-50/50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700 flex items-center gap-2">
-          <input
-            type="text"
-            placeholder="Name"
-            value={newR2Name}
-            onChange={e => setNewR2Name(e.target.value)}
-            className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-800 dark:text-slate-200"
-          />
-          <div className="relative w-32 shrink-0">
-            <input
-              type="text"
-              placeholder="Value"
-              value={newR2Amount}
-              onChange={e => setNewR2Amount(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono text-slate-800 dark:text-slate-200"
-            />
-          </div>
-          <Button
-            type="submit"
-            className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 transition-all shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add</span>
-          </Button>
-        </form>
-
-        <div className="flex-1 overflow-y-auto max-h-[500px]">
-          {row2.length === 0 ? (
-            <div className="p-8 text-center text-slate-400">
-              <p className="text-xs font-medium">No records in Dataset B</p>
-              <p className="text-[11px] text-slate-400 mt-1">
-                Type an entry above or click Bulk Paste to import comparison data.
-              </p>
-            </div>
-          ) : (
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] sticky top-0 z-10 border-b border-slate-200 dark:border-slate-700">
-                <tr>
-                  <th className="py-2 px-3 w-8">#</th>
-                  <th className="py-2 px-3">Name</th>
-                  <th className="py-2 px-3 w-36">Value</th>
-                  <th className="py-2 px-3 w-10 text-center"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {row2.slice(page2 * PAGE_SIZE, (page2 + 1) * PAGE_SIZE).map((rec, idx) => (
-                  <tr key={rec.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/60 transition-colors">
-                    <td className="py-2 px-3 text-slate-400 font-mono text-[11px]">
-                      {page2 * PAGE_SIZE + idx + 1}
-                    </td>
-                    <td className="py-1 px-3">
-                      <input
-                        type="text"
-                        value={rec.name}
-                        onChange={e => updateRow2Field(rec.id, 'name', e.target.value)}
-                        className="w-full px-2 py-1 bg-transparent hover:bg-slate-100/70 dark:hover:bg-slate-700/70 focus:bg-white dark:focus:bg-slate-900 focus:ring-1 focus:ring-blue-500 rounded text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors"
-                      />
-                    </td>
-                    <td className="py-1 px-3 font-mono">
-                      <NumberCell value={rec.contribution} onCommit={value => updateRow2Field(rec.id, 'contribution', value)} className="w-full px-2 py-1 bg-transparent hover:bg-slate-100/70 dark:hover:bg-slate-700/70 focus:bg-white dark:focus:bg-slate-900 focus:ring-1 focus:ring-blue-500 rounded text-xs text-slate-800 dark:text-slate-200 font-mono tabular-nums transition-colors" />
-                    </td>
-                    <td className="py-1 px-3 text-center">
-                      <Button
-                        onClick={() => deleteRow2(rec.id)}
-                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded transition-colors"
-                        title="Delete entry"
-                        aria-label="Delete entry"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        <PageControls page={page2} count={row2.length} onChange={setPage2} />
-        <div className="p-3 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center text-xs">
-          <span className="text-slate-500 dark:text-slate-400 font-medium">Dataset B Subtotal:</span>
-          <span className="font-bold text-slate-800 dark:text-slate-200 font-mono tabular-nums">
-            {formatValue(row2.reduce((sum, r) => sum + (r.contribution || 0), 0))}
-          </span>
-        </div>
+      <PageControls page={currentPage} count={rows.length} onChange={setPage} />
+      <div className="p-3 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center text-xs">
+        <span className="text-slate-500 dark:text-slate-400 font-medium">{title} subtotal:</span>
+        <span className="font-bold text-slate-800 dark:text-slate-200 font-mono tabular-nums">{formatValue(total)}</span>
       </div>
     </div>
   );
-};
+}
+
+interface RowDataEditorProps extends Omit<DatasetPanelProps, 'title' | 'target' | 'entries'> {
+  row1: DataEntry[];
+  row2: DataEntry[];
+}
+
+export function RowDataEditor({ row1, row2, ...panel }: RowDataEditorProps) {
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <DatasetPanel title="Dataset A" target="row1" entries={row1} {...panel} />
+      <DatasetPanel title="Dataset B" target="row2" entries={row2} {...panel} />
+    </div>
+  );
+}

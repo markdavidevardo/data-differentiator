@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link2, Search, X } from 'lucide-react';
 import { Button } from './ui/Button';
-import { DataEntry, MatchedPair, compareNames, formatValue, normalizeName } from '../utils/matcher';
+import { DataEntry, MatchedPair, compareNames, normalizeName } from '../utils/matcher';
+import { useEscapeKey } from '../utils/useEscapeKey';
+import { useNumberFormat } from '../utils/useSettings';
 
 interface ManualMatchModalProps {
   pair: MatchedPair | null;
@@ -11,7 +13,9 @@ interface ManualMatchModalProps {
   onMatch: (source: MatchedPair, target: DataEntry) => void;
 }
 
-export const ManualMatchModal: React.FC<ManualMatchModalProps> = ({ pair, candidates, onClose, onMatch }) => {
+export function ManualMatchModal({ pair, candidates, onClose, onMatch }: ManualMatchModalProps) {
+  const { value: formatValue } = useNumberFormat();
+  useEscapeKey(onClose, !!pair);
   const [query, setQuery] = useState('');
   const source = pair?.row1Record || pair?.row2Record;
   const fromA = !!pair?.row1Record;
@@ -28,7 +32,7 @@ export const ManualMatchModal: React.FC<ManualMatchModalProps> = ({ pair, candid
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-lg overflow-hidden animate-scaleIn flex flex-col max-h-[85vh]">
+      <div role="dialog" aria-modal="true" aria-label="Match with another entry" className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh]">
         <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-blue-600/40 border border-blue-400/40 flex items-center justify-center text-blue-300">
@@ -100,4 +104,4 @@ export const ManualMatchModal: React.FC<ManualMatchModalProps> = ({ pair, candid
       </div>
     </div>
   );
-};
+}

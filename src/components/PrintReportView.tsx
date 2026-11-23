@@ -1,29 +1,38 @@
+import { useState } from 'react';
+import { Download, FileText, Loader2, Tag } from 'lucide-react';
+import type jsPDF from 'jspdf';
 import { Button } from './ui/Button';
 import { PageControls, PAGE_SIZE } from './PageControls';
-import React, { useState, useEffect } from 'react';
-import { MatchedPair, ReconciliationSummary, formatValue } from '../utils/matcher';
-import { Download, FileText, Tag, Loader2 } from 'lucide-react';
-import type jsPDF from 'jspdf';
+import { MatchedPair, ReconciliationSummary, pairDifference } from '../utils/matcher';
+import { useNumberFormat } from '../utils/useSettings';
 
 interface PrintReportViewProps {
   pairs: MatchedPair[];
   summary: ReconciliationSummary;
-  category?: string;
   sheetTitle?: string;
-  onChangeSheetTitle?: (title: string) => void;
-  onChangeCategory?: (cat: string) => void;
-  onBack?: () => void;
+  onChangeSheetTitle: (title: string) => void;
 }
 
-export const PrintReportView: React.FC<PrintReportViewProps> = ({
-  pairs,
-  summary,
-  sheetTitle = 'Data Differentiation',
-  onChangeSheetTitle,
-}) => {
+const STATUS_TEXT: Record<MatchedPair['status'], string> = {
+  IDENTICAL: 'Unchanged',
+  VALUES_CHANGED: 'Values Changed',
+  DATASET_A_ONLY: 'Dataset A Only',
+  DATASET_B_ONLY: 'Dataset B Only',
+};
+
+const DIFFERENCE_COLOR: Record<MatchedPair['status'], string> = {
+  IDENTICAL: 'text-emerald-700 dark:text-emerald-300',
+  VALUES_CHANGED: 'text-blue-700 dark:text-blue-300',
+  DATASET_A_ONLY: 'text-amber-700 dark:text-amber-300',
+  DATASET_B_ONLY: 'text-purple-600 dark:text-purple-300',
+};
+
+export function PrintReportView({ pairs, summary, sheetTitle = '', onChangeSheetTitle }: PrintReportViewProps) {
+  const { value: formatValue } = useNumberFormat();
   const [page, setPage] = useState(0);
-  useEffect(() => setPage(0), [pairs]);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const pageCount = Math.max(1, Math.ceil(pairs.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
 
   const currentDate = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
@@ -31,7 +40,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
     day: 'numeric',
   });
 
-  const signed = (value: number) => `${value > 0 ? '+' : ''}${formatValue(value)}`;
+  const signed = (amount: number) => `${amount > 0 ? '+' : ''}${formatValue(amount)}`;
 
   const generatePdfDocument = async (): Promise<jsPDF> => {
     const [{ default: JsPDF }, { default: autoTable }] = await Promise.all([
@@ -44,7 +53,6 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
     const left = 40;
     const contentWidth = pageWidth - left * 2;
 
-    // Long titles wrap instead of running off the page.
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(16);
     doc.setTextColor(24, 33, 47);
@@ -125,16 +133,13 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
     };
 
     const body = pairs.map((p, idx) => {
-      let difference = 0;
-      if (p.status === 'VALUES_CHANGED') difference = p.contributionDifference;
-      else if (p.status === 'DATASET_A_ONLY') difference = -(p.row1Record?.contribution || 0);
-      else if (p.status === 'DATASET_B_ONLY') difference = p.row2Record?.contribution || 0;
+      const difference = pairDifference(p);
       return [
         String(idx + 1),
         p.row1Record ? `${p.row1Record.name}\n${formatValue(p.row1Record.contribution)}` : '-',
         p.row2Record ? `${p.row2Record.name}\n${formatValue(p.row2Record.contribution)}` : '-',
         p.row1Record && p.row2Record ? `${p.nameSimilarityScore}%` : '-',
-        difference === 0 ? '0.00' : signed(difference),
+        difference === 0 ? formatValue(0) : signed(difference),
         statusLabel[p.status],
       ];
     });
@@ -167,10 +172,9 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
           data.cell.styles.textColor = statusColor[pair.status];
         }
       },
-
     });
 
-    // Page numbers are written after the table so the total is known.
+    // Page numbers go in last, once the total is known.
     const totalPages = doc.getNumberOfPages();
     for (let page = 1; page <= totalPages; page++) {
       doc.setPage(page);
@@ -205,7 +209,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
       ['Dataset B Total', `${formatValue(summary.row2TotalAmount)} (${summary.row2TotalCount} records)`],
       ['Net Value Difference (B - A)', `${summary.netAmountDifference > 0 ? '+' : ''}${formatValue(summary.netAmountDifference)}`],
       ['Status Breakdown', `Identical: ${summary.identicalCount} | Values Changed: ${summary.changedContributionCount} | Dataset A Only: ${summary.row1OnlyCount} | Dataset B Only: ${summary.row2OnlyCount}`],
-      ['', ''] // blank separator line
+      ['', ''],
     ];
 
     const metaLines = metadataHeader
@@ -262,7 +266,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
               id="sheet-name-input"
               type="text"
               value={sheetTitle}
-              onChange={e => onChangeSheetTitle && onChangeSheetTitle(e.target.value)}
+              onChange={e => onChangeSheetTitle(e.target.value)}
               placeholder="Name for this sheet..."
               className="w-48 px-2 py-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
@@ -349,7 +353,7 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
           </div>
         </div>
 
-        <PageControls page={page} count={pairs.length} onChange={setPage} />
+        <PageControls page={currentPage} count={pairs.length} onChange={setPage} />
         <div className="mb-4">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -364,9 +368,9 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {pairs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((p, idx) => (
+              {pairs.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map((p, idx) => (
                 <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 text-[11px]">
-                  <td className="py-2 px-2 text-slate-400 dark:text-slate-500 font-mono">{page * PAGE_SIZE + idx + 1}</td>
+                  <td className="py-2 px-2 text-slate-400 dark:text-slate-500 font-mono">{currentPage * PAGE_SIZE + idx + 1}</td>
                   <td className="py-2 px-2 font-medium text-slate-800 dark:text-slate-100">
                     {p.row1Record?.name || <span className="text-slate-400 dark:text-slate-500 italic">None</span>}
                   </td>
@@ -379,31 +383,11 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
                   <td className="py-2 px-2 text-right font-mono">
                     {p.row2Record ? formatValue(p.row2Record.contribution) : '—'}
                   </td>
-                  <td className="py-2 px-2 text-right font-mono font-semibold">
-                    {p.status === 'IDENTICAL' ? (
-                      <span className="text-emerald-700 dark:text-emerald-300">0.00</span>
-                    ) : p.status === 'VALUES_CHANGED' ? (
-                      <span className="text-blue-700 dark:text-blue-300">
-                        {p.contributionDifference > 0 ? '+' : ''}
-                        {formatValue(p.contributionDifference)}
-                      </span>
-                    ) : p.status === 'DATASET_A_ONLY' ? (
-                      <span className="text-amber-700 dark:text-amber-300">
-                        -{formatValue(p.row1Record?.contribution || 0)}
-                      </span>
-                    ) : (
-                      <span className="text-purple-600 dark:text-purple-300">
-                        +{formatValue(p.row2Record?.contribution || 0)}
-                      </span>
-                    )}
+                  <td className={`py-2 px-2 text-right font-mono font-semibold ${DIFFERENCE_COLOR[p.status]}`}>
+                    {pairDifference(p) === 0 ? formatValue(0) : signed(pairDifference(p))}
                   </td>
                   <td className="py-2 px-2 text-center">
-                    <span className="font-semibold text-[10px]">
-                      {p.status === 'IDENTICAL' && 'Unchanged'}
-                      {p.status === 'VALUES_CHANGED' && 'Values Changed'}
-                      {p.status === 'DATASET_A_ONLY' && 'Dataset A Only'}
-                      {p.status === 'DATASET_B_ONLY' && 'Dataset B Only'}
-                    </span>
+                    <span className="font-semibold text-[10px]">{STATUS_TEXT[p.status]}</span>
                   </td>
                 </tr>
               ))}
@@ -413,4 +397,4 @@ export const PrintReportView: React.FC<PrintReportViewProps> = ({
       </div>
     </div>
   );
-};
+}

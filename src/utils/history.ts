@@ -1,4 +1,4 @@
-import type { EmployeeRecord } from './matcher';
+import type { DataEntry } from './matcher';
 
 export interface HistorySession {
   id: string;
@@ -16,8 +16,8 @@ export interface HistorySession {
   changedCount: number;
   row1OnlyCount: number;
   row2OnlyCount: number;
-  row1Records: EmployeeRecord[];
-  row2Records: EmployeeRecord[];
+  row1Records: DataEntry[];
+  row2Records: DataEntry[];
   manualPairsMap?: Record<string, string>;
 }
 

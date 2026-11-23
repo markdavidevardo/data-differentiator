@@ -1,27 +1,25 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ClipboardPaste, X } from 'lucide-react';
 import { Button } from './ui/Button';
-import React, { useState, useRef, useEffect } from 'react';
-import { parsePastedRecords, DataEntry, formatValue } from '../utils/matcher';
-import { X, ClipboardPaste, Check } from 'lucide-react';
+import { DataEntry, parsePastedRecords } from '../utils/matcher';
+import { useEscapeKey } from '../utils/useEscapeKey';
+import { useNumberFormat } from '../utils/useSettings';
 
 interface BulkImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   targetGroup: 'row1' | 'row2';
-  agency?: string;
   onImport: (records: DataEntry[], targetGroup: 'row1' | 'row2', mode: 'append' | 'replace') => void;
 }
 
-export const BulkImportModal: React.FC<BulkImportModalProps> = ({
-  isOpen,
-  onClose,
-  targetGroup,
-  onImport,
-}) => {
+export function BulkImportModal({ isOpen, onClose, targetGroup, onImport }: BulkImportModalProps) {
+  const { value: formatValue } = useNumberFormat();
+  useEscapeKey(onClose, isOpen);
   const [rawText, setRawText] = useState('');
   const [importMode, setImportMode] = useState<'append' | 'replace'>('replace');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
-  // Paste feedback: green flash on the rows the last Ctrl+V added.
+  // Rows added by the last Ctrl+V flash green.
   const [flashFrom, setFlashFrom] = useState<number | null>(null);
   const [flashKey, setFlashKey] = useState(0);
 
@@ -31,17 +29,16 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
     return () => clearTimeout(t);
   }, [flashFrom, flashKey]);
 
-  if (!isOpen) return null;
+  const parsed = useMemo(() => parsePastedRecords(rawText), [rawText]);
+  const totalAmount = useMemo(() => parsed.reduce((sum, r) => sum + r.contribution, 0), [parsed]);
 
-  const parsed = parsePastedRecords(rawText);
-  const totalAmount = parsed.reduce((sum, r) => sum + r.contribution, 0);
+  if (!isOpen) return null;
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const before = parsed.length;
-    // Count rows from the clipboard itself so every Ctrl+V gives feedback,
-    // even when the same entries are pasted twice.
+    // Counted from the clipboard, so pasting the same rows twice still gives feedback.
     const clipCount = parsePastedRecords(e.clipboardData.getData('text')).length;
-    // The paste event fires before the value updates, so read it on the next tick.
+    // The textarea only has the new text on the next tick.
     setTimeout(() => {
       const ta = textareaRef.current;
       if (!ta) return;
@@ -50,7 +47,6 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
       if (added > 0) {
         setFlashFrom(Math.max(0, after - added));
         setFlashKey(k => k + 1);
-        // Scroll the preview so the newly pasted rows are visible.
         const preview = previewRef.current;
         if (preview) preview.scrollTop = preview.scrollHeight;
       }
@@ -66,14 +62,11 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
     }
   };
 
-  const groupLabel =
-    targetGroup === 'row1'
-      ? 'Dataset A'
-      : 'Dataset B';
+  const groupLabel = targetGroup === 'row1' ? 'Dataset A' : 'Dataset B';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div role="dialog" aria-modal="true" aria-label={`Bulk paste into ${groupLabel}`} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl w-full max-w-2xl overflow-hidden">
         <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ClipboardPaste className="w-5 h-5" />
@@ -87,6 +80,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
           <Button
             onClick={onClose}
             className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+            aria-label="Close"
           >
             <X className="w-4 h-4" />
           </Button>
@@ -98,6 +92,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
               Paste Raw Data:
             </label>
             <textarea
+              autoFocus
               ref={textareaRef}
               value={rawText}
               onChange={e => setRawText(e.target.value)}
@@ -195,4 +190,4 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
       </div>
     </div>
   );
-};
+}

@@ -6,6 +6,8 @@ export interface WorkspaceSnapshot {
   rejectedPairs: string[];
   /** Dataset A id -> Dataset B id links the user made by hand. */
   manualPairs?: Record<string, string>;
+  /** Ids of the entries the user marked. */
+  markedIds?: string[];
 }
 
 export interface UndoEntry {
@@ -26,8 +28,10 @@ const MERGE_WINDOW_MS = 1500;
 
 export const emptyUndoState = (): UndoState => ({ past: [], future: [] });
 
-// Stores the state from *before* an action. Rapid repeats of the same action
-// (typing in a cell) collapse into one step so a single undo reverts them all.
+/**
+ * Stores the state from before an action. Quick repeats of the same action (typing in
+ * a cell) collapse into one step, so a single undo reverts all of them.
+ */
 export function recordChange(
   state: UndoState,
   before: WorkspaceSnapshot,
@@ -69,7 +73,7 @@ export function redoStep(state: UndoState, current: WorkspaceSnapshot, now = Dat
   if (!entry) return null;
   return {
     state: {
-      // `at: 0` keeps a redone step from merging with the next edit.
+      // at: 0 stops a redone step from merging with the next edit.
       past: [...state.past, { label: entry.label, snapshot: current, at: 0 }].slice(-UNDO_LIMIT),
       future: state.future.slice(1),
     },
