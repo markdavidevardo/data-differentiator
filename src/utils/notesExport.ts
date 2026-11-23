@@ -1,5 +1,6 @@
 import { downloadBlob, fileSafe } from './download.ts';
 import { noteTitle, type Note } from './notes.ts';
+import { wrapText } from './wrapText.ts';
 
 const formatDate = (time: number) => new Date(time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 const stamp = () => new Date().toISOString().slice(0, 10);
@@ -27,8 +28,9 @@ export async function exportNotesPdf(notes: readonly Note[]) {
   const textWidth = width - margin * 2;
   let y = margin;
 
-  const write = (lines: string[], size: number, lineHeight: number) => {
+  const write = (text: string, size: number, lineHeight: number) => {
     doc.setFontSize(size);
+    const lines = wrapText(text, textWidth, line => doc.getTextWidth(line));
     for (const line of lines) {
       if (y > height - margin) {
         doc.addPage();
@@ -46,13 +48,13 @@ export async function exportNotesPdf(notes: readonly Note[]) {
     }
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(24, 33, 47);
-    write(doc.splitTextToSize(noteTitle(note), textWidth), 16, 21);
+    write(noteTitle(note), 16, 21);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);
     y += 2;
-    write([formatDate(note.updatedAt)], 9, 18);
+    write(formatDate(note.updatedAt), 9, 18);
     doc.setTextColor(30, 41, 59);
-    write(doc.splitTextToSize(note.body.trim() || '(No text)', textWidth), 11, 16);
+    write(note.body.trim() || '(No text)', 11, 16);
   });
 
   const pages = doc.getNumberOfPages();

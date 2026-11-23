@@ -2,6 +2,7 @@
 
 ## 1.4.0
 ### Added
+- **Find in a note (Ctrl+F).** On the Notes tab, Ctrl+F opens a find bar for the note you are writing. Every match of a word is highlighted inside the text, with a count ("3 of 12"), Enter / Shift+Enter to jump between matches, a Match case option, and Esc to close.
 - **Hide zero-value entries** (Settings > Display, or the "Hide zero values" button above the table). Hides entries whose values are all zero or empty from All Entries on the Dashboard. A note under the table shows how many are hidden, with a Show button. Other filters, totals and exports are not affected.
 - **Thousands separator** setting (Settings > Display). Values show commas in the whole-number part only (1,234,567.50). Decimals are never changed. Values in the Data Editor show commas too, and switch to the plain number while you edit.
 - **Mark rows.** The # of every row is now a bookmark button, on the Dashboard and in the Data Editor. Marked rows are highlighted. Use the new "Marked" filter on the Dashboard, or the Marked button in the Data Editor, to see only marked rows. "Unmark all" clears them.
@@ -27,6 +28,7 @@
 - Ctrl+Shift+C copies all the text on the current screen. Tables are copied one row per line, so they paste straight into Excel.
 
 ### Fixed
+- Notes PDF export: long text without spaces (links, keys) now wraps inside the page instead of running off the edge.
 - Dataset B values in the Data Editor were blue in dark mode. They now match Dataset A.
 
 ### Changed

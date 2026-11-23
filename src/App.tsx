@@ -564,6 +564,7 @@ export default function App() {
                   <p>Quick notes, kept on this computer. They are separate from your comparison.</p>
                 </div>
                 <NotesView
+                  active={activeTab === 'notes'}
                   notes={notes}
                   onSave={note => setNotes(current => [note, ...current.filter(item => item.id !== note.id)])}
                   onDelete={ids => setNotes(current => current.filter(item => !ids.includes(item.id)))}

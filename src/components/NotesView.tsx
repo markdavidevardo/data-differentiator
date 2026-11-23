@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FilePlus2, FileText, Redo2, Save, Search, Trash2, Undo2, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronUp, FilePlus2, FileText, Redo2, Save, Search, Trash2, Undo2, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Note, noteTitle, searchNotes } from '../utils/notes';
+import { findAll } from '../utils/noteFind';
 import { exportNotesPdf, exportNotesText } from '../utils/notesExport';
 import { TextHistory, emptyTextHistory, recordEdit, redoEdit, undoEdit } from '../utils/textHistory';
 
@@ -18,12 +19,14 @@ const BLANK: Draft = { id: null, title: '', body: '' };
 const formatDate = (time: number) => new Date(time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 interface NotesViewProps {
+  /** True while the Notes tab is showing, so Ctrl+F only works here. */
+  active: boolean;
   notes: Note[];
   onSave: (note: Note) => void;
   onDelete: (ids: string[]) => void;
 }
 
-export function NotesView({ notes, onSave, onDelete }: NotesViewProps) {
+export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [history, setHistory] = useState<TextHistory<Content>>(emptyTextHistory);
   const [query, setQuery] = useState('');
@@ -34,6 +37,13 @@ export function NotesView({ notes, onSave, onDelete }: NotesViewProps) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [matchCase, setMatchCase] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const findInput = useRef<HTMLInputElement>(null);
+  const textArea = useRef<HTMLTextAreaElement>(null);
+  const mirror = useRef<HTMLDivElement>(null);
   const selectAll = useRef<HTMLInputElement>(null);
   const savedTimer = useRef<number>(undefined);
 
@@ -45,6 +55,64 @@ export function NotesView({ notes, onSave, onDelete }: NotesViewProps) {
   const selected = useMemo(() => notes.filter(note => selection.has(note.id)), [notes, selection]);
   const allVisibleSelected = visibleNotes.length > 0 && visibleNotes.every(note => selection.has(note.id));
   const exportList = selected.length > 0 ? selected : visibleNotes;
+
+  const matches = useMemo(
+    () => (findOpen ? findAll(draft.body, findText, matchCase) : []),
+    [findOpen, draft.body, findText, matchCase],
+  );
+  const matchIndex = matches.length ? Math.min(current, matches.length - 1) : 0;
+
+  useEffect(() => {
+    if (!active) return;
+    const onFind = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
+      e.preventDefault();
+      const area = textArea.current;
+      const picked = area && document.activeElement === area ? area.value.slice(area.selectionStart, area.selectionEnd) : '';
+      if (picked && picked.length < 80 && !picked.includes('\n')) setFindText(picked);
+      setFindOpen(true);
+      setCurrent(0);
+      requestAnimationFrame(() => findInput.current?.select());
+    };
+    window.addEventListener('keydown', onFind);
+    return () => window.removeEventListener('keydown', onFind);
+  }, [active]);
+
+  // Scroll the current match into the middle of the text box.
+  useLayoutEffect(() => {
+    const area = textArea.current;
+    const mark = mirror.current?.querySelector<HTMLElement>('mark.current');
+    if (!area || !mark) return;
+    const top = mark.offsetTop;
+    if (top < area.scrollTop || top > area.scrollTop + area.clientHeight - 48) area.scrollTop = top - area.clientHeight / 2;
+    if (mirror.current) mirror.current.scrollTop = area.scrollTop;
+  }, [matchIndex, matches, findText, findOpen]);
+
+  const step = (direction: 1 | -1) => {
+    if (matches.length) setCurrent((matchIndex + direction + matches.length) % matches.length);
+  };
+
+  const closeFind = () => {
+    setFindOpen(false);
+    textArea.current?.focus();
+  };
+
+  const highlighted = useMemo(() => {
+    if (!findOpen || matches.length === 0) return null;
+    const parts: React.ReactNode[] = [];
+    let at = 0;
+    matches.forEach((start, i) => {
+      parts.push(draft.body.slice(at, start));
+      parts.push(<mark key={start} className={i === matchIndex ? 'current' : undefined}>{draft.body.slice(start, start + findText.length)}</mark>);
+      at = start + findText.length;
+    });
+    parts.push(draft.body.slice(at), '\n');
+    return parts;
+  }, [findOpen, matches, matchIndex, draft.body, findText]);
+
+  useEffect(() => {
+    setCurrent(0);
+  }, [draft.id]);
 
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = selected.length > 0 && !allVisibleSelected;
@@ -259,14 +327,53 @@ export function NotesView({ notes, onSave, onDelete }: NotesViewProps) {
           </div>
         )}
 
-        <textarea
-          className="note-text"
-          value={draft.body}
-          onChange={e => edit({ body: e.target.value })}
-          placeholder="Start typing your note…"
-          aria-label="Note text"
-          spellCheck
-        />
+        {findOpen && (
+          <div className="note-find" role="search">
+            <input
+              ref={findInput}
+              autoFocus
+              value={findText}
+              placeholder="Find in this note"
+              aria-label="Find in this note"
+              onChange={e => {
+                setFindText(e.target.value);
+                setCurrent(0);
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  step(e.shiftKey ? -1 : 1);
+                } else if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  closeFind();
+                }
+              }}
+            />
+            <span className={`note-find-count${findText && !matches.length ? ' none' : ''}`} aria-live="polite">
+              {findText ? (matches.length ? `${matchIndex + 1} of ${matches.length}` : 'No results') : ''}
+            </span>
+            <button type="button" className={matchCase ? 'on' : undefined} aria-pressed={matchCase} title="Match case" onClick={() => setMatchCase(value => !value)}>Aa</button>
+            <button type="button" title="Previous (Shift+Enter)" aria-label="Previous match" onClick={() => step(-1)}><ChevronUp size={16} /></button>
+            <button type="button" title="Next (Enter)" aria-label="Next match" onClick={() => step(1)}><ChevronDown size={16} /></button>
+            <button type="button" title="Close (Esc)" aria-label="Close find" onClick={closeFind}><X size={16} /></button>
+          </div>
+        )}
+
+        <div className="note-body">
+          <div ref={mirror} className="note-mirror" aria-hidden>{highlighted}</div>
+          <textarea
+            ref={textArea}
+            className="note-text"
+            value={draft.body}
+            onChange={e => edit({ body: e.target.value })}
+            onScroll={e => {
+              if (mirror.current) mirror.current.scrollTop = e.currentTarget.scrollTop;
+            }}
+            placeholder="Start typing your note…"
+            aria-label="Note text"
+            spellCheck
+          />
+        </div>
         <div className="note-status">
           <span>{draft.body.length} characters</span>
           <span>{dirty ? 'Unsaved changes' : saved ? `Saved ${formatDate(saved.updatedAt)}` : 'Empty note'}</span>
