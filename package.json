@@ -1,7 +1,7 @@
 {
-  "name": "contribution-differentiator-pro",
+  "name": "hopia",
   "private": true,
-  "version": "1.4.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000",
@@ -32,11 +32,11 @@
     "vite": "^8.3.0"
   },
   "main": "electron/main.cjs",
-  "description": "Data Differentiator — compare names, values and changes",
+  "description": "Hopia — compare data, keep notes and track registries",
   "author": "Mark David Evardo",
   "build": {
-    "appId": "com.markdavidevardo.contributiondifferentiator",
-    "productName": "Data Differentiator",
+    "appId": "com.markdavidevardo.hopia",
+    "productName": "Hopia",
     "directories": {
       "output": "release"
     },
@@ -53,17 +53,28 @@
         "nsis",
         "portable"
       ],
-      "legalTrademarks": "Data Differentiator"
+      "legalTrademarks": "Hopia"
     },
     "copyright": "Copyright © Mark David Evardo",
     "portable": {
-      "artifactName": "DataDifferentiator-Portable.exe"
+      "artifactName": "Hopia-Portable.exe"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
-      "artifactName": "DataDifferentiator-Setup.exe",
-      "deleteAppDataOnUninstall": false
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Hopia-Setup.exe",
+      "shortcutName": "Hopia",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "uninstallDisplayName": "Hopia",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp"
     },
     "compression": "maximum",
     "asar": true

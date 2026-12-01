@@ -4,15 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>Data Differentiator</title>
-    <meta name="description" content="Compare two lists of names and values, match similar names and see what changed." />
-    <meta property="og:title" content="Data Differentiator" />
-    <meta property="og:description" content="Compare two lists of names and values, match similar names and see what changed." />
+    <title>Hopia</title>
+    <meta name="description" content="Hopia: compare data, keep notes and track registries." />
+    <meta property="og:title" content="Hopia" />
+    <meta property="og:description" content="Hopia: compare data, keep notes and track registries." />
     <meta property="og:type" content="website" />
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('data_differentiator_theme') || 'system';
+          var t = localStorage.getItem('hopia_theme') || localStorage.getItem('data_differentiator_theme') || 'system';
           var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) document.documentElement.classList.add('dark');
         } catch (e) {}

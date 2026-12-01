@@ -1,4 +1,4 @@
-export const NOTES_KEY = 'data_differentiator_notes';
+export const NOTES_KEY = 'hopia_notes';
 
 export interface Note {
   id: string;

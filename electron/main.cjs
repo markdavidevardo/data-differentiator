@@ -1,5 +1,13 @@
 const { app, BrowserWindow, Menu, ipcMain, shell, clipboard } = require('electron');
 const path = require('path');
+const fs = require('fs');
+
+// Keep the saved data of the app's earlier name, so nothing is lost after the rename.
+const dataFolder = (name) => path.join(app.getPath('appData'), name);
+if (!fs.existsSync(dataFolder('Hopia'))) {
+  const earlier = ['Data Differentiator', 'contribution-differentiator-pro'].find((name) => fs.existsSync(dataFolder(name)));
+  if (earlier) app.setPath('userData', dataFolder(earlier));
+}
 
 let win;
 

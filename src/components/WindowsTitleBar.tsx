@@ -41,7 +41,7 @@ export function WindowsTitleBar({
     <header className="window-bar title-drag">
       <div className="window-brand" title="Author: Mark David Evardo">
         <img src="./favicon.svg" alt="" />
-        <span>Data Differentiator</span>
+        <span>Hopia</span>
       </div>
 
       <div className="comparison-tools title-drag-zone">

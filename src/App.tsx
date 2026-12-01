@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRightLeft, ClipboardPaste, Download, Eraser, FilePen, History, LayoutDashboard, Moon, Settings, Sun, Table2 } from 'lucide-react';
+import { ArrowRightLeft, ClipboardPaste, Download, Eraser, FileDiff, FilePen, Sheet, History, LayoutDashboard, Moon, Settings, Sun, Table2 } from 'lucide-react';
 import { WindowsTitleBar } from './components/WindowsTitleBar';
 import { SummaryCards } from './components/SummaryCards';
 import { DiffTable } from './components/DiffTable';
@@ -9,12 +9,14 @@ import { BulkImportModal } from './components/BulkImportModal';
 import { ClearWorkspaceDialog } from './components/ClearWorkspaceDialog';
 import { EditPairModal, type PairUpdates } from './components/EditPairModal';
 import { PrintReportView } from './components/PrintReportView';
-import { HistoryModal } from './components/HistoryModal';
-import { SettingsModal } from './components/SettingsModal';
 import { ManualMatchModal } from './components/ManualMatchModal';
-import { NotesView } from './components/NotesView';
 import { ActionToast, type ToastMessage } from './components/ActionToast';
 import { Button } from './components/ui/Button';
+const HistoryModal = lazy(() => import('./components/HistoryModal').then(m => ({ default: m.HistoryModal })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then(m => ({ default: m.SettingsModal })));
+const NotesView = lazy(() => import('./components/NotesView').then(m => ({ default: m.NotesView })));
+const RegistryView = lazy(() => import('./components/RegistryView').then(m => ({ default: m.RegistryView })));
+
 import { changeThemeSmoothly } from './utils/themeTransition';
 import { copyScreenText } from './utils/copyText';
 import { DataEntry, MatchedPair, differentiateGroups, normalizeName } from './utils/matcher';
@@ -23,6 +25,8 @@ import { AppBackupData, AppTheme, clearStoredAppData } from './utils/backup';
 import { pairEntryIds, pruneMarks, toggleMarks } from './utils/pairFilters';
 import { DEFAULT_SETTINGS } from './utils/settings';
 import { useNotes } from './utils/useNotes';
+import { useRegistry } from './utils/useRegistry';
+import { defaultRegistry } from './utils/registry';
 import { SettingsContext, useSettingsState } from './utils/useSettings';
 import {
   WorkspaceSnapshot,
@@ -33,16 +37,17 @@ import {
   undoStep,
 } from './utils/undoHistory';
 
-type Tab = 'diff' | 'editor' | 'report' | 'notes';
+type Tab = 'diff' | 'editor' | 'report' | 'notes' | 'registry';
+type Module = 'differentiator' | 'notes' | 'registry';
 
 const KEYS = {
-  row1: 'data_differentiator_row1',
-  row2: 'data_differentiator_row2',
-  rejected: 'data_differentiator_rejected_pairs',
-  manual: 'data_differentiator_manual_pairs',
-  marked: 'data_differentiator_marked',
-  theme: 'data_differentiator_theme',
-  history: 'data_differentiator_history_v2',
+  row1: 'hopia_row1',
+  row2: 'hopia_row2',
+  rejected: 'hopia_rejected_pairs',
+  manual: 'hopia_manual_pairs',
+  marked: 'hopia_marked',
+  theme: 'hopia_theme',
+  history: 'hopia_history_v2',
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -70,14 +75,28 @@ const quote = (name?: string) => `“${(name || '').trim() || 'Untitled'}”`;
 
 type Change = Partial<WorkspaceSnapshot> | ((current: WorkspaceSnapshot) => Partial<WorkspaceSnapshot>);
 
-const TABS = [
+// The three main tools of the app. Data Differentiator has its own pages inside it.
+const MODULES = [
+  { key: 'differentiator', label: 'Data Differentiator', Icon: FileDiff, home: 'diff' },
+  { key: 'registry', label: 'Registry', Icon: Sheet, home: 'registry' },
+  { key: 'notes', label: 'Notes', Icon: FilePen, home: 'notes' },
+] as const;
+
+const DIFFERENTIATOR_PAGES = [
   { key: 'diff', label: 'Dashboard', Icon: LayoutDashboard },
   { key: 'editor', label: 'Data Editor', Icon: Table2 },
   { key: 'report', label: 'Export', Icon: Download },
-  { key: 'notes', label: 'Notes', Icon: FilePen },
 ] as const;
 
+const moduleOf = (tab: Tab): Module => (tab === 'notes' || tab === 'registry' ? tab : 'differentiator');
+
 const datasetName = (target: 'row1' | 'row2') => (target === 'row1' ? 'Dataset A' : 'Dataset B');
+
+function useSeen(flag: boolean) {
+  const [seen, setSeen] = useState(flag);
+  useEffect(() => { if (flag) setSeen(true); }, [flag]);
+  return seen;
+}
 
 export default function App() {
   const settingsValue = useSettingsState();
@@ -94,18 +113,26 @@ export default function App() {
   const marked = useMemo(() => new Set(markedIds), [markedIds]);
 
   const [notes, setNotes] = useNotes();
+  const [registry, setRegistry] = useRegistry();
   const [undo, setUndo] = useState(emptyUndoState);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [entryLabel, setEntryLabel] = useState('');
   const [activeTab, setActiveTab] = useState<Tab>('diff');
   const [visitedTabs, setVisitedTabs] = useState(() => new Set<Tab>(['diff']));
+  // The page of Data Differentiator last open, so coming back lands where you left.
+  const lastDiffPage = useRef<Tab>('diff');
   const [activeFilter, setActiveFilter] = useState('ALL');
   const tabScroll = useRef<Record<string, number>>({});
+  const activeModule = moduleOf(activeTab);
+  const isDifferentiator = activeModule === 'differentiator';
 
   const [historyList, setHistoryList] = useState<HistorySession[]>(() => getHistory());
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  // Once opened, a dialog stays mounted so it can play its closing animation.
+  const settingsSeen = useSeen(isSettingsOpen);
+  const historySeen = useSeen(isHistoryOpen);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const [editingPair, setEditingPair] = useState<MatchedPair | null>(null);
   const [matchingPair, setMatchingPair] = useState<MatchedPair | null>(null);
@@ -116,6 +143,7 @@ export default function App() {
     const scroll = document.getElementById('app-scroll');
     if (scroll) tabScroll.current[activeTab] = scroll.scrollTop;
     setVisitedTabs(prev => new Set([...prev, tab]));
+    if (moduleOf(tab) === 'differentiator') lastDiffPage.current = tab;
     setActiveTab(tab);
     requestAnimationFrame(() => {
       if (scroll) scroll.scrollTop = tabScroll.current[tab] || 0;
@@ -197,7 +225,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      if (activeTab === 'notes' || !(e.ctrlKey || e.metaKey)) return;
+      if (!isDifferentiator || !(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -209,7 +237,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, handleUndo, handleRedo]);
+  }, [isDifferentiator, handleUndo, handleRedo]);
 
   const copyScreen = useCallback(async () => {
     const lines = await copyScreenText();
@@ -372,6 +400,7 @@ export default function App() {
     if (backup.theme) setTheme(backup.theme);
     if (backup.settings) updateSettings(backup.settings);
     if (backup.notes) setNotes(backup.notes);
+    if (backup.registry) setRegistry(backup.registry);
   };
 
   const handleClearAppData = () => {
@@ -379,6 +408,7 @@ export default function App() {
     setWorkspace(emptyWorkspace());
     setUndo(emptyUndoState());
     setNotes([]);
+    setRegistry(defaultRegistry());
     setHistoryList([]);
     setEntryLabel('');
     setActiveFilter('ALL');
@@ -391,7 +421,7 @@ export default function App() {
     if (row1.length === 0 && row2.length === 0) return;
     saveHistorySession({
       category: 'General',
-      title: entryLabel.trim() || 'Data Differentiator Comparison',
+      title: entryLabel.trim() || 'Comparison',
       notes: `Differentiated ${row1.length} Dataset A vs ${row2.length} Dataset B entries`,
       row1Count: row1.length,
       row1TotalAmount: summary.row1TotalAmount,
@@ -420,6 +450,27 @@ export default function App() {
     switchTab('diff');
   };
 
+  // The pages of Data Differentiator, with the tools that belong to it.
+  const differentiatorNav = (
+    <div className="module-subnav">
+      <div className="segmented" role="tablist" aria-label="Data Differentiator pages">
+        {DIFFERENTIATOR_PAGES.map(({ key, label, Icon }) => (
+          <Button key={key} role="tab" aria-selected={activeTab === key} className={`segment ${activeTab === key ? 'active' : ''}`} onClick={() => switchTab(key)}>
+            <Icon size={16} />{label}
+          </Button>
+        ))}
+      </div>
+      <div className="module-actions">
+        <Button className="text-action" title="History" onClick={() => setIsHistoryOpen(true)}>
+          <History size={16} />History
+        </Button>
+        <Button className="text-action" title="Clear workspace" onClick={() => setIsClearConfirmOpen(true)}>
+          <Eraser size={16} />Clear
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <SettingsContext.Provider value={settingsValue}>
       <div className="app-shell">
@@ -433,35 +484,28 @@ export default function App() {
           onRedo={handleRedo}
           undoLabel={undo.past[undo.past.length - 1]?.label}
           redoLabel={undo.future[0]?.label}
-          hideTools={activeTab === 'notes'}
+          hideTools={!isDifferentiator}
         />
 
         <div className="desktop-workspace">
           <nav className="navigation-rail" aria-label="Main navigation">
-            {TABS.map(({ key, label, Icon }) => (
+            {MODULES.map(({ key, label, Icon, home }) => (
               <Button
                 key={key}
                 aria-label={label}
-                className={`rail-item ${activeTab === key ? 'active' : ''}`}
-                aria-current={activeTab === key ? 'page' : undefined}
-                onClick={() => switchTab(key)}
+                className={`rail-item ${activeModule === key ? 'active' : ''}`}
+                aria-current={activeModule === key ? 'page' : undefined}
+                onClick={() => switchTab(key === 'differentiator' ? lastDiffPage.current : home)}
               >
                 <span className="rail-icon">
                   <Icon size={22} />
-                  {key === 'diff' && pairs.length > 0 && <span className="count-badge">{pairs.length}</span>}
+                  {key === 'differentiator' && pairs.length > 0 && <span className="count-badge">{pairs.length}</span>}
                 </span>
-                <span>{label}</span>
+                <span className="rail-label">{label}</span>
               </Button>
             ))}
-            <Button className="rail-item" aria-label="History" title="History" onClick={() => setIsHistoryOpen(true)}>
-              <span className="rail-icon"><History size={22} />{historyList.length > 0 && <span className="count-badge">{historyList.length}</span>}</span>
-              <span>History</span>
-            </Button>
-            <Button className="rail-item" aria-label="Clear workspace" title="Clear workspace" onClick={() => setIsClearConfirmOpen(true)}>
-              <span className="rail-icon"><Eraser size={22} /></span><span>Clear</span>
-            </Button>
-            <Button className="rail-item" aria-label="Settings" title="Settings" onClick={() => setIsSettingsOpen(true)}>
-              <span className="rail-icon"><Settings size={22} /></span><span>Settings</span>
+            <Button className="rail-item rail-settings" aria-label="Settings" title="Settings" onClick={() => setIsSettingsOpen(true)}>
+              <span className="rail-icon"><Settings size={22} /></span><span className="rail-label">Settings</span>
             </Button>
             <Button
               className="icon-button theme-toggle"
@@ -476,6 +520,7 @@ export default function App() {
           <main id="app-scroll" className="workspace-content">
             {visitedTabs.has('diff') && (
               <div hidden={activeTab !== 'diff'} className="tab-panel" data-tab="diff">
+                {differentiatorNav}
                 <div className="page-heading">
                   <h1>Dashboard</h1>
                   <p>
@@ -526,6 +571,7 @@ export default function App() {
 
             {visitedTabs.has('editor') && (
               <div hidden={activeTab !== 'editor'} className="tab-panel" data-tab="editor">
+                {differentiatorNav}
                 <div className="page-heading heading-with-action">
                   <div>
                     <h1>Data Editor</h1>
@@ -549,6 +595,7 @@ export default function App() {
 
             {visitedTabs.has('report') && (
               <div hidden={activeTab !== 'report'} className="tab-panel" data-tab="report">
+                {differentiatorNav}
                 <div className="page-heading">
                   <h1>Export</h1>
                   <p>{pairs.length} comparison entries</p>
@@ -558,17 +605,23 @@ export default function App() {
             )}
 
             {visitedTabs.has('notes') && (
-              <div hidden={activeTab !== 'notes'} className="tab-panel" data-tab="notes">
-                <div className="page-heading">
-                  <h1>Notes</h1>
-                  <p>Quick notes, kept on this computer. They are separate from your comparison.</p>
-                </div>
+              <div hidden={activeTab !== 'notes'} className="tab-panel fill" data-tab="notes">
+                <Suspense fallback={null}>
                 <NotesView
                   active={activeTab === 'notes'}
                   notes={notes}
                   onSave={note => setNotes(current => [note, ...current.filter(item => item.id !== note.id)])}
                   onDelete={ids => setNotes(current => current.filter(item => !ids.includes(item.id)))}
                 />
+                </Suspense>
+              </div>
+            )}
+
+            {visitedTabs.has('registry') && (
+              <div hidden={activeTab !== 'registry'} className="tab-panel fill" data-tab="registry">
+                <Suspense fallback={null}>
+                  <RegistryView active={activeTab === 'registry'} data={registry} onChange={setRegistry} />
+                </Suspense>
               </div>
             )}
           </main>
@@ -588,7 +641,8 @@ export default function App() {
 
         <EditPairModal isOpen={!!editingPair} pair={editingPair} onClose={() => setEditingPair(null)} onSave={handleSaveEditedPair} />
 
-        <SettingsModal
+        <Suspense fallback={null}>
+        {(isSettingsOpen || settingsSeen) && <SettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
           row1={row1}
@@ -597,21 +651,23 @@ export default function App() {
           manualPairs={manualPairs}
           markedIds={markedIds}
           notes={notes}
+          registry={registry}
           entryLabel={entryLabel}
           historyList={historyList}
           currentTheme={theme}
           onChangeTheme={changeTheme}
           onRestoreBackup={handleRestoreBackup}
           onClearAppData={handleClearAppData}
-        />
+        />}
 
-        <HistoryModal
+        {(isHistoryOpen || historySeen) && <HistoryModal
           isOpen={isHistoryOpen}
           onClose={() => setIsHistoryOpen(false)}
           historyList={historyList}
           onRefreshHistory={refreshHistory}
           onRestoreSession={handleRestoreSession}
-        />
+        />}
+        </Suspense>
 
         {bulkImportTarget && (
           <BulkImportModal

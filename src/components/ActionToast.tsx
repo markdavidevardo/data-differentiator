@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { CheckCircle2, Info, Redo2, Undo2, X } from 'lucide-react';
 import { Button } from './ui/Button';
 

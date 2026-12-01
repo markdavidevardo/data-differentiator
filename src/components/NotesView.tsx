@@ -37,6 +37,11 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Deleted notes, so undo can bring them back as pages of their own (never into the open note), and redo can delete them again.
+  const [trash, setTrash] = useState<Note[][]>([]);
+  const [redoTrash, setRedoTrash] = useState<Note[][]>([]);
+  const [message, setMessage] = useState('');
+  const messageTimer = useRef<number>(undefined);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState('');
   const [matchCase, setMatchCase] = useState(false);
@@ -139,8 +144,16 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
     });
   };
 
+  const tell = (text: string) => {
+    setMessage(text);
+    window.clearTimeout(messageTimer.current);
+    messageTimer.current = window.setTimeout(() => setMessage(''), 3500);
+  };
+
   const deleteSelected = () => {
     const ids = selected.map(note => note.id);
+    setTrash(stack => [...stack, selected]);
+    setRedoTrash([]);
     onDelete(ids);
     if (draft.id && ids.includes(draft.id)) show(null);
     setSelection(new Set());
@@ -160,8 +173,8 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
     }
   };
 
-  const show = (id: string | null) => {
-    const note = notes.find(item => item.id === id);
+  const show = (id: string | null, source: readonly Note[] = notes) => {
+    const note = source.find(item => item.id === id);
     setDraft(note ? { id: note.id, title: note.title, body: note.body } : BLANK);
     setHistory(emptyTextHistory());
     setPendingOpen(null);
@@ -182,16 +195,38 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
 
   const undo = () => {
     const step = undoEdit(history, { title: draft.title, body: draft.body });
-    if (!step) return;
-    setHistory(step.history);
-    setDraft(current => ({ ...current, ...step.value }));
+    if (step) {
+      setHistory(step.history);
+      setDraft(current => ({ ...current, ...step.value }));
+      return;
+    }
+    // Nothing left to undo in this note: bring back the notes deleted last.
+    const restored = trash[trash.length - 1];
+    if (!restored) return;
+    setTrash(stack => stack.slice(0, -1));
+    setRedoTrash(stack => [...stack, restored]);
+    restored.forEach(onSave);
+    const count = restored.length;
+    // Only an empty page is replaced; an open note with text is left exactly as it is.
+    if (!hasText && !draft.id) show(restored[0].id, restored);
+    tell(`Brought back ${count === 1 ? `“${noteTitle(restored[0])}”` : `${count} notes`}.`);
   };
 
   const redo = () => {
     const step = redoEdit(history, { title: draft.title, body: draft.body });
-    if (!step) return;
-    setHistory(step.history);
-    setDraft(current => ({ ...current, ...step.value }));
+    if (step) {
+      setHistory(step.history);
+      setDraft(current => ({ ...current, ...step.value }));
+      return;
+    }
+    const again = redoTrash[redoTrash.length - 1];
+    if (!again) return;
+    setRedoTrash(stack => stack.slice(0, -1));
+    setTrash(stack => [...stack, again]);
+    const ids = again.map(note => note.id);
+    onDelete(ids);
+    if (draft.id && ids.includes(draft.id)) show(null);
+    tell(`Deleted ${again.length === 1 ? `“${noteTitle(again[0])}”` : `${again.length} notes`} again.`);
   };
 
   const save = () => {
@@ -206,9 +241,32 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
   };
 
   const remove = () => {
+    if (saved) {
+      setTrash(stack => [...stack, [saved]]);
+      setRedoTrash([]);
+    }
     if (draft.id) onDelete([draft.id]);
     show(null);
   };
+
+  // Undo and redo also work when focus is on the list or the page, for example right after deleting a note.
+  const shortcut = useRef({ undo, redo });
+  shortcut.current = { undo, redo };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.note-editor, input, textarea')) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) shortcut.current.undo();
+      else if (key === 'y' || (key === 'z' && e.shiftKey)) shortcut.current.redo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey)) return;
@@ -298,8 +356,8 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
             aria-label="Note name"
           />
           <div className="note-tools">
-            <Button className="icon-button" onClick={undo} disabled={history.past.length === 0} title="Undo (Ctrl+Z)" aria-label="Undo note edit"><Undo2 size={18} /></Button>
-            <Button className="icon-button" onClick={redo} disabled={history.future.length === 0} title="Redo (Ctrl+Y)" aria-label="Redo note edit"><Redo2 size={18} /></Button>
+            <Button className="icon-button" onClick={undo} disabled={history.past.length === 0 && trash.length === 0} title={history.past.length === 0 && trash.length > 0 ? 'Bring back the deleted note (Ctrl+Z)' : 'Undo (Ctrl+Z)'} aria-label="Undo note edit"><Undo2 size={18} /></Button>
+            <Button className="icon-button" onClick={redo} disabled={history.future.length === 0 && redoTrash.length === 0} title="Redo (Ctrl+Y)" aria-label="Redo note edit"><Redo2 size={18} /></Button>
             {saved && (
               confirmDelete ? (
                 <>
@@ -375,7 +433,7 @@ export function NotesView({ active, notes, onSave, onDelete }: NotesViewProps) {
           />
         </div>
         <div className="note-status">
-          <span>{draft.body.length} characters</span>
+          <span>{message || `${draft.body.length} characters`}</span>
           <span>{dirty ? 'Unsaved changes' : saved ? `Saved ${formatDate(saved.updatedAt)}` : 'Empty note'}</span>
         </div>
       </section>

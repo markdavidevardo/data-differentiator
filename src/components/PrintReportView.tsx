@@ -64,7 +64,7 @@ export function PrintReportView({ pairs, summary, sheetTitle = '', onChangeSheet
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Generated ${currentDate}  |  Data Differentiator`, left, y + 16);
+    doc.text(`Generated ${currentDate}  |  Hopia`, left, y + 16);
 
     const boxTop = y + 30;
     const boxHeight = 62;
@@ -202,7 +202,7 @@ export function PrintReportView({ pairs, summary, sheetTitle = '', onChangeSheet
 
   const handleExportCSV = () => {
     const metadataHeader = [
-      ['Application', 'Data Differentiator'],
+      ['Application', 'Hopia'],
       ['Sheet Name', sheetTitle.trim() || 'Data Differentiation'],
       ['Generated Date', currentDate],
       ['Dataset A Total', `${formatValue(summary.row1TotalAmount)} (${summary.row1TotalCount} records)`],

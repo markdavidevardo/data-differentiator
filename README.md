@@ -1,16 +1,15 @@
-# Data Differentiator
+# Hopia
 
-An offline Windows app that compares two lists of names and values, matches similar names and shows what changed.
+An offline Windows app with a few everyday tools in one place.
 
 Built with TypeScript, React, Vite, Tailwind CSS and Electron.
 
-## Features
-- Paste or type two datasets and see matches, changed values and entries that appear in only one list.
-- Fuzzy name matching, with manual matching and "Not Match" overrides.
-- Undo and redo for every change.
-- History of saved comparisons, JSON backup and restore, PDF and CSV export.
-- Light, dark or automatic theme.
-- Select and copy any text. Right-click for the menu, or press Ctrl+Shift+C to copy everything on the current screen.
+## Tools
+- **Data Differentiator** – paste or type two datasets and see matches, changed values and entries that appear in only one list. Fuzzy name matching, manual matching, undo and redo, History, PDF and CSV export.
+- **Notes** – a simple notepad with search, find in a note (Ctrl+F), undo and redo, PDF and text export.
+- **Registry** – sheets of names, rows and columns, like a simple Excel. Fill colours on cells, rows and columns, resize with the mouse, Insert and Delete like Excel, right-click menu, zoom and paste from Excel. Undo and redo, find (Ctrl+F), copy and paste, CSV and PDF export.
+
+Everything works offline and is saved on the computer. Settings > Backup & Restore saves all of it in one JSON file.
 
 ## Development
 Requires Node.js 22 or newer.
@@ -31,4 +30,4 @@ npm ci
 npm run dist
 ```
 
-The `release` folder will contain `DataDifferentiator-Setup.exe` and `DataDifferentiator-Portable.exe`.
+The `release` folder will contain `Hopia-Setup.exe` and `Hopia-Portable.exe`.

@@ -38,12 +38,18 @@ describe('parseBackup', () => {
     assert.deepEqual(data.notes, [{ id: 'n1', title: 'T', body: 'B', updatedAt: 1 }]);
   });
 
+  it('reads the registry and repairs it', () => {
+    const data = parseBackup(JSON.stringify({ row1: [], registry: { sheets: [{ id: 's1', name: 'A', columns: [{ id: 'c1', title: 'Name', width: 200 }], rows: [{ id: 'r1', height: 30 }], cells: { 'r1|c1': 'Ana' } }] } }));
+    assert.equal(data.registry?.sheets[0].cells['r1|c1'], 'Ana');
+    assert.equal(parseBackup('{"row1":[]}').registry, undefined);
+  });
+
   it('accepts files saved with a byte-order mark', () => {
     assert.deepEqual(parseBackup('\uFEFF{"row1":[]}').row1, []);
   });
 
   it('rejects files that are not backups', () => {
     assert.throws(() => parseBackup('not json'), /not valid JSON/);
-    assert.throws(() => parseBackup('{"foo":1}'), /not a Data Differentiator backup/);
+    assert.throws(() => parseBackup('{"foo":1}'), /not a Hopia backup/);
   });
 });

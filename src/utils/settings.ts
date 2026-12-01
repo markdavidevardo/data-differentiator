@@ -1,4 +1,4 @@
-export const SETTINGS_KEY = 'data_differentiator_settings';
+export const SETTINGS_KEY = 'hopia_settings';
 
 export interface AppSettings {
   /** Hide entries with zero or empty values from "All Entries" on the Dashboard. */

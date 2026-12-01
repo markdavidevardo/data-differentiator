@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
-  AlertCircle, AlertTriangle, CheckCircle2, Database, Download, ExternalLink, FileJson, GitCompare, Info,
+  AlertCircle, AlertTriangle, CheckCircle2, Database, Download, ExternalLink, FileJson, Info,
   Palette, Settings, Trash2, Upload, X, type LucideIcon,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -9,6 +9,7 @@ import { Switch } from './ui/Switch';
 import { DataEntry } from '../utils/matcher';
 import { HistorySession } from '../utils/history';
 import type { Note } from '../utils/notes';
+import type { RegistryData } from '../utils/registry';
 import { AppBackupData, AppTheme, downloadJson, parseBackup } from '../utils/backup';
 import { useEscapeKey } from '../utils/useEscapeKey';
 import { useNumberFormat, useSettings } from '../utils/useSettings';
@@ -22,6 +23,7 @@ interface SettingsModalProps {
   manualPairs: Record<string, string>;
   markedIds: string[];
   notes: Note[];
+  registry: RegistryData;
   entryLabel: string;
   historyList: HistorySession[];
   currentTheme: AppTheme;
@@ -58,7 +60,7 @@ function SettingRow({ title, description, children }: { title: string; descripti
 }
 
 export function SettingsModal({
-  isOpen, onClose, row1, row2, rejectedPairs, manualPairs, markedIds, notes, entryLabel, historyList, currentTheme,
+  isOpen, onClose, row1, row2, rejectedPairs, manualPairs, markedIds, notes, registry, entryLabel, historyList, currentTheme,
   onChangeTheme, onRestoreBackup, onClearAppData,
 }: SettingsModalProps) {
   const { settings, updateSettings } = useSettings();
@@ -88,12 +90,13 @@ export function SettingsModal({
       manualPairs,
       markedIds,
       notes,
+      registry,
       entryLabel,
       historyList,
       theme: currentTheme,
       settings,
     };
-    downloadJson(`Data_Differentiator_Backup_${new Date().toISOString().slice(0, 10)}.json`, backup);
+    downloadJson(`Hopia_Backup_${new Date().toISOString().slice(0, 10)}.json`, backup);
     flash({ type: 'success', message: 'Backup file downloaded.' });
   };
 
@@ -142,7 +145,7 @@ export function SettingsModal({
             </div>
             <div>
               <h3 className="font-bold text-sm tracking-tight text-white">Settings</h3>
-              <p className="text-xs text-slate-300">Display, backups and app information</p>
+              <p className="text-xs text-slate-300">Appearance, backups and about Hopia</p>
             </div>
           </div>
           <Button onClick={onClose} className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors" aria-label="Close settings">
@@ -164,7 +167,7 @@ export function SettingsModal({
             <div>
               <section className="settings-card">
                 <h4>Theme</h4>
-                <p>Choose how the app looks. Auto follows your Windows light or dark setting.</p>
+                <p>How Hopia looks, in every tool. Auto follows your Windows light or dark setting.</p>
                 <div className="grid grid-cols-3 gap-2 w-full">
                   {THEMES.map(({ value, label, hint }) => {
                     const selected = currentTheme === value;
@@ -175,7 +178,7 @@ export function SettingsModal({
                         aria-pressed={selected}
                         className={`theme-choice p-3 rounded-xl border-2 flex flex-col items-center gap-1.5 transition-all active:scale-95 ${
                           selected
-                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                            ? 'border-slate-900 bg-slate-100 dark:border-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
                             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-500'
                         }`}
                       >
@@ -192,20 +195,20 @@ export function SettingsModal({
               </section>
 
               <section className="settings-card">
-                <h4>Numbers</h4>
+                <h4>Data Differentiator · Numbers</h4>
                 <SettingRow
                   title="Thousands separator"
-                  description={<>Show values with commas, like <strong>{formatNumber(1234567.5)}</strong>. Only the whole-number part gets commas; decimals are never changed.</>}
+                  description={<>Show values in your comparison with commas, like <strong>{formatNumber(1234567.5)}</strong>. Decimals are never changed.</>}
                 >
                   <Switch label="Thousands separator" checked={settings.thousandsSeparator} onChange={thousandsSeparator => updateSettings({ thousandsSeparator })} />
                 </SettingRow>
               </section>
 
               <section className="settings-card">
-                <h4>Entries</h4>
+                <h4>Data Differentiator · Entries</h4>
                 <SettingRow
                   title="Hide zero-value entries"
-                  description="Hide entries whose values are all zero or empty from All Entries on the Dashboard. Other filters, totals and exports still include them."
+                  description="Keep entries with only zero or empty values out of the Dashboard list. Totals, filters and exports still count them."
                 >
                   <Switch label="Hide zero-value entries" checked={settings.hideZeroEntries} onChange={hideZeroEntries => updateSettings({ hideZeroEntries })} />
                 </SettingRow>
@@ -224,7 +227,7 @@ export function SettingsModal({
 
               <section className="settings-card">
                 <h4><Download className="w-4 h-4" />Back up</h4>
-                <p>Save both datasets, marks, manual matches, "Not Match" choices, the comparison name, history, notes and settings in one JSON file.</p>
+                <p>Save both datasets, marks, manual matches, "Not Match" choices, the comparison name, history, notes, registry sheets and settings in one JSON file.</p>
                 <Button onClick={exportBackup} className="primary-action">
                   <FileJson className="w-4 h-4" />Download backup (JSON)
                 </Button>
@@ -254,7 +257,7 @@ export function SettingsModal({
 
               <section className="settings-card danger">
                 <h4><Trash2 className="w-4 h-4" />Clear app data</h4>
-                <p>Delete both datasets, marks, "Not Match" choices, all saved history, your notes and your settings. This cannot be undone, so download a backup first if you may need it.</p>
+                <p>Delete both datasets, marks, "Not Match" choices, all saved history, your notes, your registry and your settings. This cannot be undone, so download a backup first if you may need it.</p>
                 {confirmClear ? (
                   <div className="settings-confirm">
                     <p><AlertTriangle className="w-4 h-4 inline-block mr-1" />Delete everything? There are {row1.length + row2.length} entries and {historyList.length} history sessions.</p>
@@ -275,13 +278,11 @@ export function SettingsModal({
           {activeTab === 'about' && (
             <div className="space-y-4">
               <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 rounded-xl bg-primary flex items-center justify-center text-white shadow-xs">
-                  <GitCompare className="w-6 h-6 rotate-90" />
-                </div>
+                <img src="./favicon.svg" alt="" className="w-11 h-11" />
                 <div>
-                  <h4 className="font-extrabold text-slate-900 dark:text-white text-base">Data Differentiator</h4>
-                  <p className="text-xs text-blue-700 dark:text-blue-400 font-semibold">Version {__APP_VERSION__}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Compare names and values, and see what changed.</p>
+                  <h4 className="font-extrabold text-slate-900 dark:text-white text-base">Hopia</h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold">Version {__APP_VERSION__}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Compare data, keep notes and track registries.</p>
                 </div>
               </div>
 

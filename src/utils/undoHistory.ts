@@ -68,7 +68,7 @@ export function undoStep(state: UndoState, current: WorkspaceSnapshot, now = Dat
   };
 }
 
-export function redoStep(state: UndoState, current: WorkspaceSnapshot, now = Date.now()): StepResult | null {
+export function redoStep(state: UndoState, current: WorkspaceSnapshot): StepResult | null {
   const entry = state.future[0];
   if (!entry) return null;
   return {

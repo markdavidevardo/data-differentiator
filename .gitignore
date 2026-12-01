@@ -9,5 +9,5 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
-Data_Differentiator_Backup_*.json
+Hopia_Backup_*.json
 *.csv
