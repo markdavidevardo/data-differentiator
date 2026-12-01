@@ -16,9 +16,9 @@ test('first opening maximizes before showing the window', () => {
   }
   runInNewContext(readFileSync('electron/main.cjs', 'utf8'), {
     __dirname: 'electron',
-    require: (id: string) => id === 'path' ? { join: (...parts: string[]) => parts.join('/') } : {
+    require: (id: string) => id === 'path' ? { join: (...parts: string[]) => parts.join('/') } : id === 'fs' ? { existsSync: () => false } : {
       BrowserWindow: WindowStub, Menu: { setApplicationMenu() {} }, ipcMain: { on() {} }, shell: {},
-      app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: (cb: () => void) => cb() }) },
+      app: { getPath: () => 'appdata', setPath() {}, requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: (cb: () => void) => cb() }) },
     },
   });
   assert.ok(handlers['ready-to-show']);

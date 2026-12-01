@@ -21,7 +21,7 @@ export interface HistorySession {
   manualPairsMap?: Record<string, string>;
 }
 
-const STORAGE_KEY = 'data_differentiator_history_v2';
+const STORAGE_KEY = 'hopia_history_v2';
 
 export function getHistory(): HistorySession[] {
   try {

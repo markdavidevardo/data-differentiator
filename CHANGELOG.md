@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.0.0 – Hopia
+The app is now **Hopia**, a small set of tools instead of one.
+
+### Added
+- **Size menu** in Registry: make all rows the same height, all columns the same width, AutoFit columns, or reset to standard size, in one click (toolbar and right-click). Rows and columns added by pasting from Excel now take the size of the last ones instead of the default.
+- **Text alignment** in Registry: Left, Center and Right buttons in the toolbar, Ctrl+L / Ctrl+E / Ctrl+R, and in the right-click menu. Works on cells, rows and columns, and is kept in the PDF export.
+- **New logo:** a hopia with a bite taken out of it.
+- **Setup wizard:** the Windows installer is now a standard step-by-step setup (choose folder, shortcuts, launch after install) instead of the one-click animation.
+- Faster start: Notes, Registry, Settings and History load only when first opened.
+- **Registry.** Sheets of rows and columns that work like a simple Excel.
+  - **Fill colour** on whatever is selected: a cell, or a whole row or column (click its number or title). The Fill button remembers the last colour; the arrow beside it opens Excel's palette (theme colours, tints, standard colours, recent colours and any colour).
+  - **Resize with the mouse:** drag a row or column edge (several selected rows or columns resize together). Double-click a column edge to fit its contents.
+  - **Insert** and **Delete** drop-downs in the toolbar, like Excel: insert rows above or below and columns left or right, as many as are selected; delete rows, columns or all cells. Pressing Delete with a row or column selected removes it; with cells selected it clears them. New rows and columns copy the fill of their neighbour.
+  - **Right-click menu** on cells, row numbers and column titles: fill colour, insert, delete, clear contents, delete all cells.
+  - Several sheets (tabs at the bottom), zoom (also Ctrl + mouse wheel), paste from Excel, copy and cut cells, undo and redo (Ctrl+Z, Ctrl+Y), find (Ctrl+F) with highlighting, export as CSV or PDF with the colours.
+  - Registry sheets are saved automatically and included in backups.
+
+### Changed
+- **New name and logo.** Data Differentiator is now Hopia, with a black logo. The accent colour follows it: black in light mode and white in dark mode. Windows lists the app as just "Hopia".
+- **Grouped navigation.** The left bar has the three tools: Data Differentiator, Registry and Notes. The Dashboard, Data Editor and Export pages, History and Clear are inside Data Differentiator.
+- Notes and Registry use the whole window, with simpler icons that match.
+- Settings > Display says what applies to the whole app and what only applies to Data Differentiator.
+- Installer files are now `Hopia-Setup.exe` and `Hopia-Portable.exe`, and backups are named `Hopia_Backup_<date>.json`. Older backup files still restore.
+- Saved data keeps working after the rename: notes, comparisons, history and settings are moved to the new storage names the first time Hopia opens.
+
+### Fixed
+- **Notes:** undo after deleting a note brought its text back into the note that was open. Deleted notes now come back as their own page (Ctrl+Z), and Ctrl+Y deletes them again. An open note with text is never touched.
+
+---
+
+Earlier versions were released as Data Differentiator.
+
 ## 1.4.0
 ### Added
 - **Find in a note (Ctrl+F).** On the Notes tab, Ctrl+F opens a find bar for the note you are writing. Every match of a word is highlighted inside the text, with a count ("3 of 12"), Enter / Shift+Enter to jump between matches, a Match case option, and Esc to close.

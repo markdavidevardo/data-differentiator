@@ -3,6 +3,7 @@ import type { HistorySession } from './history';
 import { downloadBlob } from './download.ts';
 import { parseNotes, type Note } from './notes.ts';
 import { parseSettings, type AppSettings } from './settings.ts';
+import { parseRegistry, type RegistryData } from './registry.ts';
 
 export type AppTheme = 'system' | 'light' | 'dark';
 
@@ -17,13 +18,15 @@ export interface AppBackupData {
   markedIds: string[];
   /** Missing in backups made before notes existed. */
   notes?: Note[];
+  /** Missing in backups made before the Registry existed. */
+  registry?: RegistryData;
   entryLabel: string;
   historyList: HistorySession[];
   theme?: AppTheme;
   settings?: AppSettings;
 }
 
-export const STORAGE_PREFIX = 'data_differentiator_';
+export const STORAGE_PREFIX = 'hopia_';
 const THEMES: AppTheme[] = ['system', 'light', 'dark'];
 
 let idCounter = 0;
@@ -71,11 +74,11 @@ export function parseBackup(text: string): AppBackupData {
     throw new Error('This file is not valid JSON.');
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('This file is not a Data Differentiator backup.');
+    throw new Error('This file is not a Hopia backup.');
   }
   const data = parsed as Record<string, unknown>;
   if (!('row1' in data) && !('row2' in data) && !('historyList' in data)) {
-    throw new Error('This file is not a Data Differentiator backup.');
+    throw new Error('This file is not a Hopia backup.');
   }
   const theme = THEMES.includes(data.theme as AppTheme) ? (data.theme as AppTheme) : undefined;
   return {
@@ -87,6 +90,7 @@ export function parseBackup(text: string): AppBackupData {
     manualPairs: toStringMap(data.manualPairs),
     markedIds: toStrings(data.markedIds),
     notes: 'notes' in data ? parseNotes(data.notes) : undefined,
+    registry: 'registry' in data ? parseRegistry(data.registry) : undefined,
     entryLabel: typeof data.entryLabel === 'string' ? data.entryLabel : '',
     historyList: toHistory(data.historyList),
     theme,

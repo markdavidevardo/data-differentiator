@@ -19,7 +19,7 @@ describe('undo history', () => {
     assert.equal(undone.label, 'Marked as not a match');
     state = undone.state;
 
-    const redone = redoStep(state, before, 20)!;
+    const redone = redoStep(state, before)!;
     assert.deepEqual(redone.restore.rejectedPairs, ['a:::b']);
     assert.equal(redone.state.past.length, 1);
     assert.equal(redone.state.future.length, 0);

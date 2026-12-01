@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Data Differentiator - Build
+title Hopia - Build
 cd /d "%~dp0"
 
 where node >nul 2>nul
@@ -45,8 +45,8 @@ if errorlevel 1 goto fail
 echo.
 echo ==========================================================
 echo  DONE
-echo  Setup:    release\DataDifferentiator-Setup.exe
-echo  Portable: release\DataDifferentiator-Portable.exe
+echo  Setup:    release\Hopia-Setup.exe
+echo  Portable: release\Hopia-Portable.exe
 echo ==========================================================
 start "" "%~dp0release"
 pause
