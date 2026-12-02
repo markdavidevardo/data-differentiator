@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.1
+### Added
+- **Move sheets (Registry).** Drag a sheet tab left or right to change the order, like in Excel. A line shows where it will land. Ctrl+Z puts it back.
+- **Archive sheets (Registry).** Right-click a sheet tab and choose Archive sheet to put it away without deleting it. The **Archived** button in the toolbar, next to Find, opens a window with every archived sheet: pick one to preview its contents (with colours and alignment), then Restore or Delete it. Archived sheets are saved, included in backups, and skipped by Find.
+- Right-click a sheet tab also has Rename.
+- Ctrl+- removes the selected rows or columns, like Excel.
+
+### Changed
+- The Left, Center and Right alignment buttons now look like the rest of the toolbar (same icon size, colour and highlight).
+- **New sheets start empty,** like a new Excel sheet: columns A to J and 30 blank rows, instead of Name and the twelve months.
+- The sheet tab bar has a scroll bar under it, so many sheets are easy to scroll. The bar scrolls with the mouse wheel and keeps the open sheet in view.
+- The Delete key on a selected row or column also works when the focus is on a toolbar button or after a menu closes.
+
+### Fixed
+- **Registry:** with many sheets open, the tabs ran over the info text and zoom controls.
+
 ## 2.0.0 – Hopia
 The app is now **Hopia**, a small set of tools instead of one.
 

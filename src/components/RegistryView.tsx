@@ -1,11 +1,11 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, ChevronDown, FileSpreadsheet, FileText, Minus, PaintBucket, Plus, Redo2, Ruler, Search, SquarePlus, Table2, Trash2, Undo2 } from 'lucide-react';
 import { Button } from './ui/Button';
-import { FindBar, SheetTabs } from './RegistryParts';
+import { ArchivedSheets, FindBar, SheetTabs } from './RegistryParts';
 import { ContextMenu, DEFAULT_FILL, FillPalette, ItemList, type MenuAction, type MenuItem, type MenuKind } from './RegistryMenus';
 import {
-  LIMITS, cellKey, clampHeight, clampWidth, createSheet, deleteColumns, deleteRows, findCells, insertColumn, insertRows,
-  parseTsv, pasteBlock, readableOn, renameColumn, resetSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, toTsv,
+  LIMITS, archiveSheet, blankSheet, cellKey, clampHeight, clampWidth, deleteColumns, deleteRows, findCells, insertColumn, insertRows, moveSheet,
+  parseTsv, pasteBlock, readableOn, renameColumn, resetSheet, restoreSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, toTsv,
   type Align, type CellEdit, type RegistryData, type RegistrySheet,
 } from '../utils/registry';
 import { emptyHistory, recordSnapshot, redoSnapshot, undoSnapshot, type SnapshotHistory } from '../utils/snapshotHistory';
@@ -399,7 +399,7 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
     const now = latest.current;
     let n = now.sheets.length + 1;
     while (now.sheets.some(item => item.name === `Sheet ${n}`)) n++;
-    const created = createSheet(`Sheet ${n}`);
+    const created = blankSheet(`Sheet ${n}`);
     commit({ ...now, sheets: [...now.sheets, created], activeSheetId: created.id }, `Added “${created.name}”`);
     setSel(cellSelection(0, 0));
   };
@@ -411,12 +411,41 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
 
   const deleteSheet = (id: string) => {
     const now = latest.current;
-    if (now.sheets.length < 2) return;
-    const index = now.sheets.findIndex(item => item.id === id);
+    const target = now.sheets.find(item => item.id === id);
+    const visible = now.sheets.filter(item => !item.archived);
+    if (!target || (!target.archived && visible.length < 2)) return;
     const sheets = now.sheets.filter(item => item.id !== id);
-    commit({ ...now, sheets, activeSheetId: sheets[Math.max(0, index - 1)].id }, `Deleted “${now.sheets[index].name}”`);
+    let activeSheetId = now.activeSheetId;
+    if (id === activeSheetId) {
+      const index = visible.findIndex(item => item.id === id);
+      activeSheetId = visible[index === 0 ? 1 : index - 1].id;
+    }
+    commit({ ...now, sheets, activeSheetId }, `Deleted “${target.name}”`);
     setSel(cellSelection(0, 0));
     flash('Sheet deleted. Ctrl+Z brings it back.');
+  };
+
+  const moveSheetTo = (id: string, beforeId: string | null) => {
+    const now = latest.current;
+    const next = moveSheet(now, id, beforeId);
+    if (next !== now) commit(next, 'Moved a sheet');
+  };
+
+  const archiveSheetById = (id: string) => {
+    const now = latest.current;
+    const next = archiveSheet(now, id);
+    if (next === now) return;
+    commit(next, 'Archived a sheet');
+    if (next.activeSheetId !== now.activeSheetId) setSel(cellSelection(0, 0));
+    flash('Sheet archived. Find it under Archived.');
+  };
+
+  const restoreSheetById = (id: string) => {
+    const now = latest.current;
+    const next = restoreSheet(now, id);
+    if (next === now) return;
+    commit(next, 'Restored a sheet');
+    setSel(cellSelection(0, 0));
   };
 
   /* ---------------------------------------------------------------- find */
@@ -502,6 +531,24 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active, undo, redo, openFind, flash]);
 
+  // Delete should also work when focus is somewhere else in the Registry (a toolbar button, after a menu closes).
+  useEffect(() => {
+    if (!active) return;
+    const onDelete = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || !sel) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || grid.current?.contains(target)) return;
+      if (target.closest('input, textarea, [contenteditable="true"], [role="dialog"][aria-modal="true"]')) return;
+      if (target !== document.body && !target.closest('.reg-layout')) return;
+      e.preventDefault();
+      if (sel.mode === 'row') removeRows();
+      else if (sel.mode === 'column') removeColumns();
+      else clearSelection();
+    };
+    window.addEventListener('keydown', onDelete);
+    return () => window.removeEventListener('keydown', onDelete);
+  });
+
   const onGridKeyDown = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget || !sel) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -523,10 +570,10 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
     } else if (mod && !e.shiftKey && !e.altKey && ['l', 'e', 'r'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       toggleAlign(({ l: 'left', e: 'center', r: 'right' } as const)[e.key.toLowerCase() as 'l' | 'e' | 'r']);
-    } else if (e.key === 'Delete' && sel.mode === 'row') {
+    } else if ((e.key === 'Delete' || (mod && (e.key === '-' || e.key === '_'))) && sel.mode === 'row') {
       e.preventDefault();
       removeRows();
-    } else if (e.key === 'Delete' && sel.mode === 'column') {
+    } else if ((e.key === 'Delete' || (mod && (e.key === '-' || e.key === '_'))) && sel.mode === 'column') {
       e.preventDefault();
       removeColumns();
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -873,14 +920,14 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
           {([['left', AlignLeft, 'L'], ['center', AlignCenter, 'E'], ['right', AlignRight, 'R']] as const).map(([value, Icon, key]) => (
             <Button
               key={value}
-              className={`icon-button${currentAlign === value ? ' on' : ''}`}
+              className={`text-action reg-small reg-align${currentAlign === value ? ' on' : ''}`}
               disabled={!range}
               aria-pressed={currentAlign === value}
               onMouseDown={e => e.preventDefault()}
               onClick={() => toggleAlign(value)}
               title={`Align ${value} (Ctrl+${key})`}
               aria-label={`Align ${value}`}
-            ><Icon size={18} /></Button>
+            ><Icon size={16} /></Button>
           ))}
         </div>
         <div className="reg-group reg-pop-group">
@@ -902,6 +949,9 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
           {openMenu === 'delete' && <div className="reg-popover reg-list"><ItemList items={deleteItems} onAction={runMenu} /></div>}
         </div>
         <div className="reg-group reg-right">
+          <ArchivedSheets archived={data.sheets.filter(item => item.archived)} onRestore={restoreSheetById} onDelete={deleteSheet} />
+        </div>
+        <div className="reg-group">
           <Button className={`text-action reg-small${findOpen ? ' on' : ''}`} onClick={() => (findOpen ? closeFind() : openFind())} title="Find (Ctrl+F)"><Search size={15} />Find</Button>
           <Button className="text-action reg-small" disabled={exporting} onClick={() => runExport('csv')} title="Download this sheet for Excel"><FileSpreadsheet size={15} />CSV</Button>
           <Button className="text-action reg-small" disabled={exporting} onClick={() => runExport('pdf')} title="Download this sheet as a PDF"><FileText size={15} />PDF</Button>
@@ -1052,12 +1102,14 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
 
       <div className="reg-bottom">
         <SheetTabs
-          sheets={data.sheets}
+          sheets={data.sheets.filter(item => !item.archived)}
           activeId={sheet.id}
           onSelect={switchSheet}
           onAdd={addSheet}
           onRename={renameSheet}
           onDelete={deleteSheet}
+          onMove={moveSheetTo}
+          onArchive={archiveSheetById}
         />
         <div className="reg-bottom-info" aria-live="polite">
           <span>{status || selectionText}</span>
