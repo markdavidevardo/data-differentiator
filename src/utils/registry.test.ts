@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cellKey, createSheet, defaultRegistry, deleteColumns, deleteRows, findCells, insertColumn,
-  insertRows, parseRegistry, parseTsv, pasteBlock, readableOn, resetSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, sheetToCsv, toTsv,
+  insertRows, parseRegistry, parseTsv, pasteBlock, readableOn, archiveSheet, blankSheet, columnLetters, moveSheet, resetSheet, restoreSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, sheetToCsv, toTsv,
 } from './registry.ts';
 import { emptyHistory, recordSnapshot, redoSnapshot, undoSnapshot } from './snapshotHistory.ts';
 
@@ -39,6 +39,43 @@ describe('editing', () => {
     assert.equal(noCol.columns.length, s.columns.length - 2);
     assert.equal(deleteColumns(s, 0, s.columns.length - 1), s);
     assert.equal(insertColumn(s, 0).columns[0].title, 'New column');
+  });
+
+  it('a new sheet is empty, with lettered columns like Excel', () => {
+    const sheet = blankSheet('Sheet 2');
+    assert.deepEqual(sheet.columns.map(column => column.title).slice(0, 3), ['A', 'B', 'C']);
+    assert.equal(sheet.columns.length, 10);
+    assert.equal(sheet.rows.length, 30);
+    assert.equal(Object.keys(sheet.cells).length, 0);
+    assert.equal(sheet.columns.some(column => column.title === 'Jan'), false);
+    assert.deepEqual([0, 25, 26, 27, 51, 52].map(columnLetters), ['A', 'Z', 'AA', 'AB', 'AZ', 'BA']);
+  });
+
+  it('moves, archives and restores sheets', () => {
+    const [a, b, c] = ['A', 'B', 'C'].map(name => createSheet(name));
+    const data = { sheets: [a, b, c], activeSheetId: a.id };
+    const names = (d: typeof data) => d.sheets.map(sheet => sheet.name).join('');
+    assert.equal(names(moveSheet(data, c.id, a.id)), 'CAB');
+    assert.equal(names(moveSheet(data, a.id, null)), 'BCA');
+    assert.equal(names(moveSheet(data, a.id, c.id)), 'BAC');
+    assert.equal(moveSheet(data, b.id, c.id), data);
+    assert.equal(moveSheet(data, b.id, b.id), data);
+
+    const archived = archiveSheet(data, a.id);
+    assert.equal(archived.sheets[0].archived, true);
+    assert.equal(archived.activeSheetId, b.id);
+    assert.equal(names(archived), 'ABC');
+    assert.equal(archiveSheet(archiveSheet(archived, b.id), c.id).sheets.filter(sheet => !sheet.archived).length, 1);
+    const restored = restoreSheet(archived, a.id);
+    assert.equal(restored.sheets[0].archived, undefined);
+    assert.equal(restored.activeSheetId, a.id);
+    assert.equal(restoreSheet(restored, a.id), restored);
+
+    const saved = parseRegistry(JSON.parse(JSON.stringify(archived)));
+    assert.equal(saved.sheets[0].archived, true);
+    const broken = parseRegistry({ sheets: archived.sheets.map(sheet => ({ ...sheet, archived: true })), activeSheetId: a.id });
+    assert.equal(broken.sheets.filter(sheet => !sheet.archived).length, 1);
+    assert.equal(parseRegistry({ ...JSON.parse(JSON.stringify(archived)), activeSheetId: a.id }).activeSheetId, b.id);
   });
 
   it('pasted rows and columns take the size of the last ones, and equal sizes change nothing', () => {

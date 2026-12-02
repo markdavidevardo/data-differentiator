@@ -18,6 +18,8 @@ export type Align = 'left' | 'center' | 'right';
 export interface RegistrySheet {
   id: string;
   name: string;
+  /** Archived sheets are kept but hidden from the sheet tabs. */
+  archived?: boolean;
   columns: RegistryColumn[];
   rows: RegistryRow[];
   /** Cell text by `rowId|columnId`. Empty cells are not stored. */
@@ -69,6 +71,26 @@ export function createSheet(name: string, rowCount = 20): RegistrySheet {
   };
 }
 
+/** Column letters like a spreadsheet: A, B ... Z, AA. */
+export function columnLetters(index: number): string {
+  let label = '';
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) label = String.fromCharCode(65 + ((n - 1) % 26)) + label;
+  return label;
+}
+
+/** An empty sheet, like a new Excel workbook: lettered columns, no contents. */
+export function blankSheet(name: string, rowCount = 30, columnCount = 10): RegistrySheet {
+  return {
+    id: uid('s'),
+    name,
+    columns: Array.from({ length: columnCount }, (_, index) => newColumn(columnLetters(index))),
+    rows: Array.from({ length: rowCount }, newRow),
+    cells: {},
+    fills: {},
+    aligns: {},
+  };
+}
+
 export function defaultRegistry(): RegistryData {
   const sheet = createSheet('Sheet 1');
   return { sheets: [sheet], activeSheetId: sheet.id };
@@ -113,7 +135,7 @@ function parseSheet(value: unknown): RegistrySheet | null {
       if ((align === 'left' || align === 'center' || align === 'right') && rowIds.has(rowId) && columnIds.has(columnId)) aligns[key] = align;
     }
   }
-  return { id: text(value.id) || uid('s'), name: text(value.name, 'Sheet'), columns, rows, cells, fills, aligns };
+  return { id: text(value.id) || uid('s'), name: text(value.name, 'Sheet'), ...(value.archived === true ? { archived: true } : {}), columns, rows, cells, fills, aligns };
 }
 
 /** Keeps whatever is usable from stored data or a backup file. */
@@ -121,8 +143,45 @@ export function parseRegistry(value: unknown): RegistryData {
   if (!isObject(value)) return defaultRegistry();
   const sheets = (Array.isArray(value.sheets) ? value.sheets : []).flatMap(item => parseSheet(item) ?? []);
   if (sheets.length === 0) sheets.push(createSheet('Sheet 1'));
-  const active = sheets.some(sheet => sheet.id === value.activeSheetId) ? (value.activeSheetId as string) : sheets[0].id;
+  // At least one sheet has to be visible, and the open one can't be archived.
+  if (sheets.every(sheet => sheet.archived)) delete sheets[0].archived;
+  const visible = sheets.filter(sheet => !sheet.archived);
+  const active = visible.some(sheet => sheet.id === value.activeSheetId) ? (value.activeSheetId as string) : visible[0].id;
   return { sheets, activeSheetId: active };
+}
+
+/* ------------------------------------------------------------------ sheets */
+
+/** Moves a sheet in front of another one (or to the end when `beforeId` is null). */
+export function moveSheet(data: RegistryData, id: string, beforeId: string | null): RegistryData {
+  const moving = data.sheets.find(sheet => sheet.id === id);
+  if (!moving || id === beforeId) return data;
+  const rest = data.sheets.filter(sheet => sheet.id !== id);
+  const at = beforeId === null ? rest.length : rest.findIndex(sheet => sheet.id === beforeId);
+  if (at < 0) return data;
+  const sheets = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  return sheets.every((sheet, index) => sheet === data.sheets[index]) ? data : { ...data, sheets };
+}
+
+/** Hides a sheet from the tabs without deleting it. The last visible sheet can't be archived. */
+export function archiveSheet(data: RegistryData, id: string): RegistryData {
+  const visible = data.sheets.filter(sheet => !sheet.archived);
+  const index = visible.findIndex(sheet => sheet.id === id);
+  if (index < 0 || visible.length < 2) return data;
+  const sheets = data.sheets.map(sheet => (sheet.id === id ? { ...sheet, archived: true } : sheet));
+  const activeSheetId = data.activeSheetId === id ? visible[index === 0 ? 1 : index - 1].id : data.activeSheetId;
+  return { sheets, activeSheetId };
+}
+
+/** Brings an archived sheet back to the tabs and opens it. */
+export function restoreSheet(data: RegistryData, id: string): RegistryData {
+  if (!data.sheets.some(sheet => sheet.id === id && sheet.archived)) return data;
+  const sheets = data.sheets.map(sheet => {
+    if (sheet.id !== id) return sheet;
+    const { archived: _archived, ...restored } = sheet;
+    return restored;
+  });
+  return { sheets, activeSheetId: id };
 }
 
 export function loadRegistry(): RegistryData {
@@ -381,7 +440,7 @@ export function findCells(data: RegistryData, query: string, matchCase: boolean,
   const needle = matchCase ? query : query.toLowerCase();
   const found: FoundCell[] = [];
   for (const sheet of data.sheets) {
-    if (!allSheets && sheet.id !== data.activeSheetId) continue;
+    if (sheet.archived || (!allSheets && sheet.id !== data.activeSheetId)) continue;
     for (const row of sheet.rows) {
       for (const column of sheet.columns) {
         const value = sheet.cells[cellKey(row.id, column.id)];

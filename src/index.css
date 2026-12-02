@@ -593,11 +593,6 @@ html.theme-fade, html.theme-fade * { transition: background-color 0.4s ease, bor
 .reg-sheet-tab.active { background: var(--surface); color: var(--foreground); border-bottom-color: var(--primary); font-weight: 600; box-shadow: 0 -1px 0 var(--border), -1px 0 0 var(--border), 1px 0 0 var(--border); }
 .reg-sheet-tab > button:first-child { padding: 6px 10px; font-weight: inherit; cursor: pointer; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reg-sheet-name { width: 130px; height: 26px; margin: 3px 4px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--foreground); font-size: 13px; outline: none; }
-.reg-sheet-x { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; opacity: 0.6; }
-.reg-sheet-x:hover { opacity: 1; background: var(--accent); }
-.reg-sheet-confirm { display: flex; align-items: center; gap: 4px; padding-right: 4px; font-size: 12px; }
-.reg-sheet-confirm button { padding: 2px 8px; border-radius: 10px; cursor: pointer; background: var(--accent); font-size: 12px; }
-.reg-sheet-confirm .danger { background: var(--danger); color: var(--danger-foreground); }
 .reg-sheet-add { display: grid; place-items: center; align-self: center; width: 28px; height: 28px; border-radius: 50%; color: var(--muted-foreground); cursor: pointer; margin-left: 4px; }
 .reg-sheet-add:hover { background: var(--accent); color: var(--foreground); }
 
@@ -636,10 +631,67 @@ html.theme-fade, html.theme-fade * { transition: background-color 0.4s ease, bor
 .reg-cell .reg-cell-inner.al-left { justify-content: flex-start; text-align: left; }
 .reg-cell .reg-cell-inner.al-center { justify-content: center; text-align: center; }
 .reg-cell .reg-cell-inner.al-right { justify-content: flex-end; text-align: right; }
-.reg-toolbar .icon-button.on { background: var(--accent); }
+.reg-align { padding: 6px 8px; min-height: 30px; }
 .reg-corner, .reg-addh { vertical-align: middle; line-height: 0; }
 .reg-corner svg { display: block; margin: 0 auto; }
 .reg-addh button { display: flex; align-items: center; justify-content: center; margin: 0 auto; padding: 0; }
 .reg-addh button svg { display: block; }
 .reg-addrow button svg { display: block; flex: none; }
 .reg-addrow button { line-height: 1; }
+.reg-sheet-tab.dragging { opacity: 0.45; }
+.reg-sheet-tab.drop-before { box-shadow: inset 3px 0 0 var(--primary); }
+.reg-sheet-tab.drop-after { box-shadow: inset -3px 0 0 var(--primary); }
+.reg-tab-menu { min-width: 200px; }
+/* The sheet strip takes what is left of the bar and scrolls, so the info and zoom never get pushed over. */
+.reg-sheets { flex: 1 1 0; min-width: 0; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--muted-foreground) 55%, transparent) transparent; }
+.reg-sheets::-webkit-scrollbar { height: 8px; }
+.reg-sheets::-webkit-scrollbar-track { background: transparent; }
+.reg-sheets::-webkit-scrollbar-thumb { border-radius: 4px; background: color-mix(in oklab, var(--muted-foreground) 45%, transparent); }
+.reg-sheets::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--muted-foreground) 70%, transparent); }
+.reg-sheet-tab { flex: none; }
+.reg-sheet-add { flex: none; }
+.reg-bottom-info { flex: none; margin-left: 0; max-width: 46%; }
+.reg-zoom { flex: none; }
+.reg-sheet-x { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; cursor: pointer; opacity: 0.6; }
+.reg-sheet-x:hover { opacity: 1; background: var(--accent); }
+.reg-sheet-confirm { display: flex; align-items: center; gap: 4px; flex: none; padding-right: 4px; font-size: 12px; white-space: nowrap; }
+.reg-sheet-confirm button { padding: 2px 8px; border-radius: 10px; cursor: pointer; background: var(--accent); font-size: 12px; }
+.reg-sheet-confirm .danger { background: var(--danger); color: var(--danger-foreground); }
+
+.reg-archive-dialog { max-width: 980px; height: min(640px, 88vh); color: var(--foreground); font-size: 13px; }
+.reg-archive-body { display: flex; flex: 1; min-height: 0; }
+.reg-archive-list { flex: none; width: 250px; margin: 0; padding: 8px; list-style: none; overflow-y: auto; border-right: 1px solid var(--border); background: var(--muted); }
+.reg-archive-list button { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border-radius: 10px; text-align: left; cursor: pointer; }
+.reg-archive-list button:hover { background: var(--accent); }
+.reg-archive-list button.on { background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.reg-archive-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.reg-archive-list span { font-size: 11.5px; color: var(--muted-foreground); }
+.reg-archive-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 10px; gap: 10px; background: var(--surface); }
+.reg-archive-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.reg-archive-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.reg-archive-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.reg-archive-title span { font-size: 12px; color: var(--muted-foreground); }
+.reg-archive-actions { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.reg-archive-actions button { display: flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 8px; cursor: pointer; background: var(--accent); }
+.reg-archive-actions button:hover { filter: brightness(0.96); }
+.reg-archive-actions .primary { background: var(--primary); color: var(--primary-foreground); }
+.reg-archive-actions .danger { background: var(--danger); color: var(--danger-foreground); }
+.reg-preview { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.reg-preview-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12.5px; }
+.reg-preview-table th, .reg-preview-table td { height: 26px; padding: 0 8px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.reg-preview-table thead th { position: sticky; top: 0; z-index: 2; background: var(--muted); color: var(--muted-foreground); font-weight: 600; text-align: left; }
+.reg-preview-table tbody th { position: sticky; left: 0; z-index: 1; background: var(--muted); color: var(--muted-foreground); font-weight: 500; text-align: center; padding: 0; }
+.reg-preview-table thead th:first-child { left: 0; z-index: 3; }
+.reg-preview-table td.al-left { text-align: left; }
+.reg-preview-table td.al-center { text-align: center; }
+.reg-preview-table td.al-right { text-align: right; }
+.reg-preview-note { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+.reg-archive-none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 48px 24px; text-align: center; color: var(--muted-foreground); }
+.reg-archive-none p { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: var(--foreground); }
+@media (max-width: 720px) {
+  .reg-archive-body { flex-direction: column; }
+  .reg-archive-list { width: auto; max-height: 120px; border-right: 0; border-bottom: 1px solid var(--border); }
+}
+.reg-bottom { min-height: 44px; }
+.reg-sheets { padding-top: 0; overflow-y: hidden; }
+.reg-sheet-tab > button:first-child { padding-top: 5px; padding-bottom: 5px; }
