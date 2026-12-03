@@ -1,11 +1,11 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, ChevronDown, FileSpreadsheet, FileText, Minus, PaintBucket, Plus, Redo2, Ruler, Search, SquarePlus, Table2, Trash2, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Baseline, ChevronDown, FileSpreadsheet, FileText, Minus, PaintBucket, Plus, Redo2, Ruler, Search, SquarePlus, Table2, Trash2, Undo2 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { ArchivedSheets, FindBar, SheetTabs } from './RegistryParts';
-import { ContextMenu, DEFAULT_FILL, FillPalette, ItemList, type MenuAction, type MenuItem, type MenuKind } from './RegistryMenus';
+import { ColourPalette, ContextMenu, DEFAULT_FILL, DEFAULT_FONT, ItemList, type MenuAction, type MenuItem, type MenuKind } from './RegistryMenus';
 import {
-  LIMITS, archiveSheet, blankSheet, cellKey, clampHeight, clampWidth, deleteColumns, deleteRows, findCells, insertColumn, insertRows, moveSheet,
-  parseTsv, pasteBlock, readableOn, renameColumn, resetSheet, restoreSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, toTsv,
+  LIMITS, archiveSheet, blankSheet, cellKey, duplicateSheet, clampHeight, clampWidth, deleteColumns, deleteRows, findCells, insertColumn, insertRows, moveSheet,
+  parseTsv, pasteBlock, readableOn, renameColumn, resetSheet, restoreSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, setFonts, toTsv,
   type Align, type CellEdit, type RegistryData, type RegistrySheet,
 } from '../utils/registry';
 import { emptyHistory, recordSnapshot, redoSnapshot, undoSnapshot, type SnapshotHistory } from '../utils/snapshotHistory';
@@ -30,6 +30,7 @@ const ROW_HEADER_WIDTH = 44;
 const HEADER_HEIGHT = 28;
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const RECENT_KEY = 'hopia_registry_recent_fills';
+const RECENT_FONTS_KEY = 'hopia_registry_recent_fonts';
 const ZOOM_KEY = 'hopia_registry_zoom';
 
 const readStored = <T,>(key: string, fallback: T): T => {
@@ -65,6 +66,7 @@ interface CellProps {
   text: string;
   height: number;
   bg?: string;
+  ink?: string;
   align?: Align;
   inRange: boolean;
   focus: boolean;
@@ -111,7 +113,7 @@ const Editor = ({ initial, align, onFinish }: { initial: string; align?: Align; 
   );
 };
 
-const Cell = memo(function Cell({ r, c, text, height, bg, align, inRange, focus, match, editing, seed, onFinish }: CellProps) {
+const Cell = memo(function Cell({ r, c, text, height, bg, ink, align, inRange, focus, match, editing, seed, onFinish }: CellProps) {
   const classes = ['reg-cell'];
   if (c === 0) classes.push('reg-name');
   if (inRange) classes.push('in-range');
@@ -120,7 +122,7 @@ const Cell = memo(function Cell({ r, c, text, height, bg, align, inRange, focus,
   if (editing) classes.push('editing');
   const inner = align ? `reg-cell-inner al-${align}` : 'reg-cell-inner';
   return (
-    <td data-r={r} data-c={c} className={classes.join(' ')} style={bg ? { background: bg, color: readableOn(bg) } : undefined}>
+    <td data-r={r} data-c={c} className={classes.join(' ')} style={bg || ink ? { background: bg, color: ink ?? (bg ? readableOn(bg) : undefined) } : undefined}>
       <div className={inner} style={{ height }}>
         {editing ? <Editor initial={seed ?? text} align={align} onFinish={onFinish} /> : text}
       </div>
@@ -148,11 +150,13 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
   const [editing, setEditing] = useState<{ r: number; c: number; seed?: string } | null>(null);
   const [headerEdit, setHeaderEdit] = useState<string | null>(null);
   const [resize, setResize] = useState<Resize | null>(null);
-  const [openMenu, setOpenMenu] = useState<'fill' | 'insert' | 'delete' | 'size' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fill' | 'font' | 'insert' | 'delete' | 'size' | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; kind: MenuKind } | null>(null);
   const [lastFill, setLastFill] = useState<string>(() => readStored(RECENT_KEY, [DEFAULT_FILL])[0] ?? DEFAULT_FILL);
   const [recent, setRecent] = useState<string[]>(() => readStored<string[]>(RECENT_KEY, []));
+  const [lastFont, setLastFont] = useState<string>(() => readStored(RECENT_FONTS_KEY, [DEFAULT_FONT])[0] ?? DEFAULT_FONT);
+  const [recentFonts, setRecentFonts] = useState<string[]>(() => readStored<string[]>(RECENT_FONTS_KEY, []));
   const [zoom, setZoom] = useState<number>(() => {
     const stored = readStored<number>(ZOOM_KEY, 1);
     return ZOOMS.includes(stored) ? stored : 1;
@@ -316,6 +320,22 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
     focusGrid();
   };
 
+  const applyFont = (color: string | null) => {
+    if (!range) return;
+    setOpenMenu(null);
+    if (color) {
+      setLastFont(color);
+      setRecentFonts(list => {
+        const next = [color, ...list.filter(item => item !== color)].slice(0, 8);
+        writeStored(RECENT_FONTS_KEY, next);
+        return next;
+      });
+    }
+    const label = color ? 'Changed the font colour' : 'Reset the font colour';
+    if (commitSheet(s => setFonts(s, [range.r1, range.r2], [range.c1, range.c2], color), label)) flash(label);
+    focusGrid();
+  };
+
   /** Inserts as many rows as are selected, above or below them, like Excel. */
   const insertRowsAt = (where: 'above' | 'below') => {
     if (!range) return;
@@ -382,6 +402,7 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
     setMenu(null);
     setOpenMenu(null);
     if (action.type === 'fill') applyFill(action.color);
+    else if (action.type === 'font') applyFont(action.color);
     else if (action.type === 'align') applyAlign(action.align);
     else if (action.type === 'size') applySize(action.what);
     else if (action.type === 'clear') clearSelection();
@@ -429,6 +450,15 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
     const now = latest.current;
     const next = moveSheet(now, id, beforeId);
     if (next !== now) commit(next, 'Moved a sheet');
+  };
+
+  const duplicateSheetById = (id: string) => {
+    const now = latest.current;
+    const next = duplicateSheet(now, id);
+    if (next === now) return;
+    commit(next, 'Duplicated a sheet');
+    setSel(cellSelection(0, 0));
+    flash('Sheet duplicated.');
   };
 
   const archiveSheetById = (id: string) => {
@@ -843,19 +873,12 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
   const tableWidth = ROW_HEADER_WIDTH + sheet.columns.reduce((sum, column) => sum + widthOf(column), 0) + 44;
   const nameWidth = widthOf(sheet.columns[0]);
 
-  const selectionText = (() => {
-    if (!range) return 'Nothing selected';
-    const cells = rowsInSelection * columnsInSelection;
-    if (sel?.mode === 'row') return `${rowsInSelection} ${rowsInSelection === 1 ? 'row' : 'rows'} selected`;
-    if (sel?.mode === 'column') return `${columnsInSelection} ${columnsInSelection === 1 ? 'column' : 'columns'} selected`;
-    if (cells > 1) return `${cells} cells selected`;
-    const name = sheet.cells[cellKey(sheet.rows[range.r1].id, sheet.columns[0].id)];
-    return `${name ? `${name} · ` : ''}${sheet.columns[range.c1].title || 'Untitled column'}, row ${range.r1 + 1}`;
-  })();
-
   const currentAlign = range ? sheet.aligns[cellKey(sheet.rows[range.r1].id, sheet.columns[range.c1].id)] : undefined;
   const toggleAlign = (align: Align) => applyAlign(currentAlign === align ? null : align);
 
+  const currentFont = range && range.r1 === range.r2 && range.c1 === range.c2
+    ? sheet.fonts[cellKey(sheet.rows[range.r1].id, sheet.columns[range.c1].id)]
+    : undefined;
   const currentFill = range && range.r1 === range.r2 && range.c1 === range.c2
     ? colors[cellKey(sheet.rows[range.r1].id, sheet.columns[range.c1].id)]
     : undefined;
@@ -912,7 +935,24 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
           <Button className="text-action reg-small reg-fill-caret" disabled={!range} onMouseDown={e => e.preventDefault()} onClick={() => setOpenMenu(open => (open === 'fill' ? null : 'fill'))} aria-label="More fill colours" aria-expanded={openMenu === 'fill'} title="More fill colours"><ChevronDown size={14} /></Button>
           {openMenu === 'fill' && (
             <div className="reg-popover">
-              <FillPalette recent={recent} current={currentFill} onPick={applyFill} />
+              <ColourPalette recent={recent} current={currentFill} onPick={applyFill} />
+            </div>
+          )}
+        </div>
+        <div className="reg-group reg-pop-group">
+          <Button
+            className="text-action reg-small reg-fill-main"
+            disabled={!range}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => applyFont(lastFont)}
+            title="Change the font colour of the selected cells, row or column"
+          >
+            <span className="reg-fill-icon"><Baseline size={16} /><i style={{ background: lastFont }} /></span>Font
+          </Button>
+          <Button className="text-action reg-small reg-fill-caret" disabled={!range} onMouseDown={e => e.preventDefault()} onClick={() => setOpenMenu(open => (open === 'font' ? null : 'font'))} aria-label="More font colours" aria-expanded={openMenu === 'font'} title="More font colours"><ChevronDown size={14} /></Button>
+          {openMenu === 'font' && (
+            <div className="reg-popover">
+              <ColourPalette recent={recentFonts} current={currentFont} noneLabel="Automatic" onPick={applyFont} />
             </div>
           )}
         </div>
@@ -1077,6 +1117,7 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
                         text={sheet.cells[key] ?? ''}
                         height={height}
                         bg={colors[key]}
+                        ink={sheet.fonts[key]}
                         align={sheet.aligns[key]}
                         inRange={inRow && !!range && c >= range.c1 && c <= range.c2}
                         focus={!!sel && sel.ar === r && sel.ac === c}
@@ -1109,10 +1150,11 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
           onRename={renameSheet}
           onDelete={deleteSheet}
           onMove={moveSheetTo}
+          onDuplicate={duplicateSheetById}
           onArchive={archiveSheetById}
         />
         <div className="reg-bottom-info" aria-live="polite">
-          <span>{status || selectionText}</span>
+          <span>{status}</span>
           <span className="reg-bottom-dim">{sheet.rows.length} rows · {sheet.columns.length} columns</span>
         </div>
         <div className="reg-zoom" role="group" aria-label="Zoom">
@@ -1122,7 +1164,7 @@ export function RegistryView({ active, data, onChange }: RegistryViewProps) {
         </div>
       </div>
 
-      {menu && <ContextMenu x={menu.x} y={menu.y} recent={recent} items={menuItems(menu.kind)} onAction={runMenu} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} recent={recent} recentFonts={recentFonts} items={menuItems(menu.kind)} onAction={runMenu} onClose={() => setMenu(null)} />}
     </div>
   );
 }

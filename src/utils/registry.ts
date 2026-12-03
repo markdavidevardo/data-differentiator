@@ -26,6 +26,8 @@ export interface RegistrySheet {
   cells: Record<string, string>;
   /** Fill colour (hex) by the same keys. */
   fills: Record<string, string>;
+  /** Font colour by the same keys. Cells without an entry use the automatic colour. */
+  fonts: Record<string, string>;
   /** Text alignment by the same keys. Cells without an entry use the default. */
   aligns: Record<string, Align>;
 }
@@ -67,6 +69,7 @@ export function createSheet(name: string, rowCount = 20): RegistrySheet {
     rows: Array.from({ length: rowCount }, newRow),
     cells: {},
     fills: {},
+    fonts: {},
     aligns: {},
   };
 }
@@ -87,6 +90,7 @@ export function blankSheet(name: string, rowCount = 30, columnCount = 10): Regis
     rows: Array.from({ length: rowCount }, newRow),
     cells: {},
     fills: {},
+    fonts: {},
     aligns: {},
   };
 }
@@ -121,13 +125,17 @@ function parseSheet(value: unknown): RegistrySheet | null {
       if (typeof cell === 'string' && cell !== '' && rowIds.has(rowId) && columnIds.has(columnId)) cells[key] = cell;
     }
   }
-  const fills: Record<string, string> = {};
-  if (isObject(value.fills)) {
-    for (const [key, fill] of Object.entries(value.fills)) {
+  const colours = (source: unknown) => {
+    const found: Record<string, string> = {};
+    if (!isObject(source)) return found;
+    for (const [key, colour] of Object.entries(source)) {
       const [rowId, columnId] = key.split('|');
-      if (typeof fill === 'string' && HEX.test(fill) && rowIds.has(rowId) && columnIds.has(columnId)) fills[key] = fill.toLowerCase();
+      if (typeof colour === 'string' && HEX.test(colour) && rowIds.has(rowId) && columnIds.has(columnId)) found[key] = colour.toLowerCase();
     }
-  }
+    return found;
+  };
+  const fills = colours(value.fills);
+  const fonts = colours(value.fonts);
   const aligns: Record<string, Align> = {};
   if (isObject(value.aligns)) {
     for (const [key, align] of Object.entries(value.aligns)) {
@@ -135,7 +143,7 @@ function parseSheet(value: unknown): RegistrySheet | null {
       if ((align === 'left' || align === 'center' || align === 'right') && rowIds.has(rowId) && columnIds.has(columnId)) aligns[key] = align;
     }
   }
-  return { id: text(value.id) || uid('s'), name: text(value.name, 'Sheet'), ...(value.archived === true ? { archived: true } : {}), columns, rows, cells, fills, aligns };
+  return { id: text(value.id) || uid('s'), name: text(value.name, 'Sheet'), ...(value.archived === true ? { archived: true } : {}), columns, rows, cells, fills, fonts, aligns };
 }
 
 /** Keeps whatever is usable from stored data or a backup file. */
@@ -161,6 +169,41 @@ export function moveSheet(data: RegistryData, id: string, beforeId: string | nul
   if (at < 0) return data;
   const sheets = [...rest.slice(0, at), moving, ...rest.slice(at)];
   return sheets.every((sheet, index) => sheet === data.sheets[index]) ? data : { ...data, sheets };
+}
+
+/** A copy of a sheet right after the original, named like Excel does ("Sheet 1 (2)"), and opened. */
+export function duplicateSheet(data: RegistryData, id: string): RegistryData {
+  const index = data.sheets.findIndex(sheet => sheet.id === id);
+  if (index < 0) return data;
+  const source = data.sheets[index];
+  const rowIds = new Map(source.rows.map(row => [row.id, uid('r')]));
+  const columnIds = new Map(source.columns.map(column => [column.id, uid('c')]));
+  const carry = <T,>(map: Record<string, T>) => {
+    const copy: Record<string, T> = {};
+    for (const [key, value] of Object.entries(map)) {
+      const [rowId, columnId] = key.split('|');
+      const row = rowIds.get(rowId);
+      const column = columnIds.get(columnId);
+      if (row && column) copy[cellKey(row, column)] = value;
+    }
+    return copy;
+  };
+  const base = source.name.replace(/ \(\d+\)$/, '').slice(0, 34);
+  const taken = new Set(data.sheets.map(sheet => sheet.name));
+  let n = 2;
+  while (taken.has(`${base} (${n})`)) n++;
+  const copy: RegistrySheet = {
+    id: uid('s'),
+    name: `${base} (${n})`,
+    columns: source.columns.map(column => ({ ...column, id: columnIds.get(column.id) as string })),
+    rows: source.rows.map(row => ({ ...row, id: rowIds.get(row.id) as string })),
+    cells: carry(source.cells),
+    fills: carry(source.fills),
+    fonts: carry(source.fonts),
+    aligns: carry(source.aligns),
+  };
+  const sheets = [...data.sheets.slice(0, index + 1), copy, ...data.sheets.slice(index + 1)];
+  return { sheets, activeSheetId: copy.id };
 }
 
 /** Hides a sheet from the tabs without deleting it. The last visible sheet can't be archived. */
@@ -237,14 +280,20 @@ export function insertRows(sheet: RegistrySheet, at: number, count = 1, inherit 
   const rows = [...sheet.rows];
   rows.splice(index, 0, ...added);
   let fills = sheet.fills;
+  let fonts = sheet.fonts;
   if (above) {
     fills = { ...fills };
+    fonts = { ...fonts };
     for (const column of sheet.columns) {
       const fill = sheet.fills[cellKey(above.id, column.id)];
-      if (fill) for (const row of added) fills[cellKey(row.id, column.id)] = fill;
+      const font = sheet.fonts[cellKey(above.id, column.id)];
+      for (const row of added) {
+        if (fill) fills[cellKey(row.id, column.id)] = fill;
+        if (font) fonts[cellKey(row.id, column.id)] = font;
+      }
     }
   }
-  return { ...sheet, rows, fills };
+  return { ...sheet, rows, fills, fonts };
 }
 
 /** Adds a column at a position. With `inherit`, it takes the fill and width of the column to its left. */
@@ -255,33 +304,44 @@ export function insertColumn(sheet: RegistrySheet, at: number, title = 'New colu
   const columns = [...sheet.columns];
   columns.splice(index, 0, added);
   let fills = sheet.fills;
+  let fonts = sheet.fonts;
   if (left) {
     fills = { ...fills };
+    fonts = { ...fonts };
     for (const row of sheet.rows) {
       const fill = sheet.fills[cellKey(row.id, left.id)];
+      const font = sheet.fonts[cellKey(row.id, left.id)];
       if (fill) fills[cellKey(row.id, added.id)] = fill;
+      if (font) fonts[cellKey(row.id, added.id)] = font;
     }
   }
-  return { ...sheet, columns, fills };
+  return { ...sheet, columns, fills, fonts };
 }
 
-/** Sets (or with null removes) the fill colour of a block of cells. */
-export function setFills(sheet: RegistrySheet, rows: readonly [number, number], columns: readonly [number, number], color: string | null): RegistrySheet {
-  let fills = sheet.fills;
+function paint(sheet: RegistrySheet, layer: 'fills' | 'fonts', rows: readonly [number, number], columns: readonly [number, number], color: string | null): RegistrySheet {
+  let colours = sheet[layer];
   for (let r = rows[0]; r <= rows[1]; r++) {
     for (let c = columns[0]; c <= columns[1]; c++) {
       const row = sheet.rows[r];
       const column = sheet.columns[c];
       if (!row || !column) continue;
       const key = cellKey(row.id, column.id);
-      if ((fills[key] ?? null) === color) continue;
-      if (fills === sheet.fills) fills = { ...fills };
-      if (color === null) delete fills[key];
-      else fills[key] = color.toLowerCase();
+      if ((colours[key] ?? null) === color) continue;
+      if (colours === sheet[layer]) colours = { ...colours };
+      if (color === null) delete colours[key];
+      else colours[key] = color.toLowerCase();
     }
   }
-  return fills === sheet.fills ? sheet : { ...sheet, fills };
+  return colours === sheet[layer] ? sheet : { ...sheet, [layer]: colours };
 }
+
+/** Sets (or with null removes) the fill colour of a block of cells. */
+export const setFills = (sheet: RegistrySheet, rows: readonly [number, number], columns: readonly [number, number], color: string | null) =>
+  paint(sheet, 'fills', rows, columns, color);
+
+/** Sets (or with null resets to automatic) the font colour of a block of cells. */
+export const setFonts = (sheet: RegistrySheet, rows: readonly [number, number], columns: readonly [number, number], color: string | null) =>
+  paint(sheet, 'fonts', rows, columns, color);
 
 /** Sets (or with null resets) the text alignment of a block of cells. */
 export function setAligns(sheet: RegistrySheet, rows: readonly [number, number], columns: readonly [number, number], align: Align | null): RegistrySheet {
@@ -303,7 +363,7 @@ export function setAligns(sheet: RegistrySheet, rows: readonly [number, number],
 
 /** A sheet emptied of everything: one blank row and one blank column, with no text and no fills. */
 export function resetSheet(sheet: RegistrySheet): RegistrySheet {
-  return { ...sheet, columns: [newColumn('Column 1', LIMITS.nameWidth)], rows: [newRow()], cells: {}, fills: {}, aligns: {} };
+  return { ...sheet, columns: [newColumn('Column 1', LIMITS.nameWidth)], rows: [newRow()], cells: {}, fills: {}, fonts: {}, aligns: {} };
 }
 
 function dropCells<T>(cells: Record<string, T>, drop: (rowId: string, columnId: string) => boolean) {
@@ -318,7 +378,7 @@ export function deleteRows(sheet: RegistrySheet, from: number, to: number): Regi
   const gone = new Set(sheet.rows.slice(from, to + 1).map(row => row.id));
   if (gone.size === 0 || gone.size >= sheet.rows.length) return sheet;
   const drop = (rowId: string) => gone.has(rowId);
-  return { ...sheet, rows: sheet.rows.filter(row => !gone.has(row.id)), cells: dropCells(sheet.cells, drop), fills: dropCells(sheet.fills, drop), aligns: dropCells(sheet.aligns, drop) };
+  return { ...sheet, rows: sheet.rows.filter(row => !gone.has(row.id)), cells: dropCells(sheet.cells, drop), fills: dropCells(sheet.fills, drop), fonts: dropCells(sheet.fonts, drop), aligns: dropCells(sheet.aligns, drop) };
 }
 
 /** Removes columns by position. At least one column is always kept. */
@@ -326,7 +386,7 @@ export function deleteColumns(sheet: RegistrySheet, from: number, to: number): R
   const gone = new Set(sheet.columns.slice(from, to + 1).map(column => column.id));
   if (gone.size === 0 || gone.size >= sheet.columns.length) return sheet;
   const drop = (_: string, columnId: string) => gone.has(columnId);
-  return { ...sheet, columns: sheet.columns.filter(column => !gone.has(column.id)), cells: dropCells(sheet.cells, drop), fills: dropCells(sheet.fills, drop), aligns: dropCells(sheet.aligns, drop) };
+  return { ...sheet, columns: sheet.columns.filter(column => !gone.has(column.id)), cells: dropCells(sheet.cells, drop), fills: dropCells(sheet.fills, drop), fonts: dropCells(sheet.fonts, drop), aligns: dropCells(sheet.aligns, drop) };
 }
 
 export const renameColumn = (sheet: RegistrySheet, id: string, title: string): RegistrySheet =>

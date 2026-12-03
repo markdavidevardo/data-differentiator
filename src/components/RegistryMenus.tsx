@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Eraser, PaintBucket } from 'lucide-react';
+import { Baseline, Eraser, PaintBucket } from 'lucide-react';
 import type { Align } from '../utils/registry';
 
 /* ---------------------------------------------------------- colour palette */
@@ -13,15 +13,18 @@ const THEME = ['#ffffff', '#000000', '#e7e6e6', '#44546a', '#4472c4', '#ed7d31',
 const STANDARD = ['#c00000', '#ff0000', '#ffc000', '#ffff00', '#92d050', '#00b050', '#00b0f0', '#0070c0', '#002060', '#7030a0'];
 const TINTS = [0.8, 0.6, 0.4];
 export const DEFAULT_FILL = '#ffff00';
+export const DEFAULT_FONT = '#c00000';
 
 interface PaletteProps {
   recent: readonly string[];
   current?: string;
+  /** What the first button says: "No fill" for fills, "Automatic" for font colours. */
+  noneLabel?: string;
   onPick: (color: string | null) => void;
 }
 
-/** Excel's fill colours: theme colours with lighter tints, standard colours, recent colours and a custom picker. */
-export function FillPalette({ recent, current, onPick }: PaletteProps) {
+/** Excel's colours: theme colours with lighter tints, standard colours, recent colours and a custom picker. */
+export function ColourPalette({ recent, current, noneLabel = 'No fill', onPick }: PaletteProps) {
   const swatch = (color: string, label = color) => (
     <button
       key={color + label}
@@ -35,7 +38,7 @@ export function FillPalette({ recent, current, onPick }: PaletteProps) {
   );
   return (
     <div className="reg-palette">
-      <button type="button" className="reg-palette-row-btn" onClick={() => onPick(null)}><Eraser size={14} />No fill</button>
+      <button type="button" className="reg-palette-row-btn" onClick={() => onPick(null)}><Eraser size={14} />{noneLabel}</button>
       <span className="reg-palette-title">Theme colours</span>
       <div className="reg-swatches">{THEME.map(color => swatch(color))}</div>
       {TINTS.map(amount => (
@@ -63,6 +66,7 @@ export type MenuKind = 'cell' | 'row' | 'column';
 
 export type MenuAction =
   | { type: 'fill'; color: string | null }
+  | { type: 'font'; color: string | null }
   | { type: 'insert'; where: 'above' | 'below' | 'left' | 'right' }
   | { type: 'delete'; what: 'rows' | 'columns' | 'all' }
   | { type: 'align'; align: Align | null }
@@ -109,15 +113,16 @@ interface MenuProps {
   x: number;
   y: number;
   recent: readonly string[];
+  recentFonts: readonly string[];
   items: readonly MenuItem[];
   onAction: (action: MenuAction) => void;
   onClose: () => void;
 }
 
-export function ContextMenu({ x, y, recent, items, onAction, onClose }: MenuProps) {
+export function ContextMenu({ x, y, recent, recentFonts, items, onAction, onClose }: MenuProps) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ x, y });
-  const [fillOpen, setFillOpen] = useState(false);
+  const [open, setOpen] = useState<'fill' | 'font' | null>(null);
 
   // Keep the whole menu on screen.
   useLayoutEffect(() => {
@@ -127,7 +132,7 @@ export function ContextMenu({ x, y, recent, items, onAction, onClose }: MenuProp
       x: Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)),
       y: Math.max(8, Math.min(y, window.innerHeight - rect.height - 8)),
     });
-  }, [x, y, fillOpen]);
+  }, [x, y, open]);
 
   useEffect(() => {
     const away = (e: Event) => {
@@ -148,10 +153,14 @@ export function ContextMenu({ x, y, recent, items, onAction, onClose }: MenuProp
 
   return (
     <div ref={box} className="reg-menu" style={{ left: at.x, top: at.y }} role="menu" onContextMenu={e => e.preventDefault()}>
-      <button type="button" role="menuitem" className="reg-menu-item" aria-expanded={fillOpen} onClick={() => setFillOpen(open => !open)}>
+      <button type="button" role="menuitem" className="reg-menu-item" aria-expanded={open === 'fill'} onClick={() => setOpen(value => (value === 'fill' ? null : 'fill'))}>
         <PaintBucket size={14} />Fill colour
       </button>
-      {fillOpen && <FillPalette recent={recent} onPick={color => onAction({ type: 'fill', color })} />}
+      {open === 'fill' && <ColourPalette recent={recent} onPick={color => onAction({ type: 'fill', color })} />}
+      <button type="button" role="menuitem" className="reg-menu-item" aria-expanded={open === 'font'} onClick={() => setOpen(value => (value === 'font' ? null : 'font'))}>
+        <Baseline size={14} />Font colour
+      </button>
+      {open === 'font' && <ColourPalette recent={recentFonts} noneLabel="Automatic" onPick={color => onAction({ type: 'font', color })} />}
       <div className="reg-menu-sep" />
       <ItemList items={items} onAction={onAction} />
     </div>

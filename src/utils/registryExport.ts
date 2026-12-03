@@ -48,9 +48,12 @@ export async function exportRegistryPdf(sheet: RegistrySheet) {
       const key = cellKey(sheet.rows[data.row.index].id, sheet.columns[data.column.index].id);
       data.cell.styles.halign = sheet.aligns[key] ?? (data.column.index === 0 ? 'left' : 'center');
       const color = sheet.fills[key];
-      if (!color) return;
-      data.cell.styles.fillColor = rgb(color);
-      data.cell.styles.textColor = readableOn(color) === '#ffffff' ? [255, 255, 255] : [17, 17, 17];
+      const font = sheet.fonts[key];
+      if (color) {
+        data.cell.styles.fillColor = rgb(color);
+        data.cell.styles.textColor = readableOn(color) === '#ffffff' ? [255, 255, 255] : [17, 17, 17];
+      }
+      if (font) data.cell.styles.textColor = rgb(font);
     },
     didDrawPage: data => {
       doc.setFontSize(8);

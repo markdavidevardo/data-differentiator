@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cellKey, createSheet, defaultRegistry, deleteColumns, deleteRows, findCells, insertColumn,
-  insertRows, parseRegistry, parseTsv, pasteBlock, readableOn, archiveSheet, blankSheet, columnLetters, moveSheet, resetSheet, restoreSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, sheetToCsv, toTsv,
+  insertRows, parseRegistry, parseTsv, pasteBlock, readableOn, archiveSheet, blankSheet, duplicateSheet, setFonts, columnLetters, moveSheet, resetSheet, restoreSheet, resizeColumns, resizeRows, setAligns, setCells, setFills, sheetToCsv, toTsv,
 } from './registry.ts';
 import { emptyHistory, recordSnapshot, redoSnapshot, undoSnapshot } from './snapshotHistory.ts';
 
@@ -41,6 +41,24 @@ describe('editing', () => {
     assert.equal(insertColumn(s, 0).columns[0].title, 'New column');
   });
 
+  it('sets font colours separately from fills, and keeps them with rows and columns', () => {
+    let s = setFills(createSheet('S', 3), [0, 0], [1, 1], '#ffff00');
+    s = setFonts(s, [0, 1], [1, 2], '#C00000');
+    assert.equal(Object.keys(s.fonts).length, 4);
+    assert.equal(Object.values(s.fonts)[0], '#c00000');
+    assert.equal(Object.keys(s.fills).length, 1);
+    assert.equal(setFonts(s, [0, 1], [1, 2], '#c00000'), s);
+    assert.equal(Object.keys(setFonts(s, [0, 0], [1, 2], null).fonts).length, 2);
+    assert.equal(Object.keys(insertRows(s, 2, 1, true).fonts).length, 6);
+    assert.equal(Object.keys(insertColumn(s, 3, 'X', true).fonts).length, 6);
+    assert.equal(Object.keys(deleteRows(s, 0, 0).fonts).length, 2);
+    assert.equal(Object.keys(deleteColumns(s, 1, 1).fonts).length, 2);
+    assert.equal(Object.keys(resetSheet(s).fonts).length, 0);
+    const bad = { ...s, fonts: { ...s.fonts, nonsense: '#000000', [Object.keys(s.fonts)[0]]: 'red' } };
+    assert.equal(Object.keys(parseRegistry(JSON.parse(JSON.stringify({ sheets: [bad], activeSheetId: s.id }))).sheets[0].fonts).length, 3);
+    assert.deepEqual(parseRegistry({ sheets: [{ ...s, fonts: undefined }], activeSheetId: s.id }).sheets[0].fonts, {});
+  });
+
   it('a new sheet is empty, with lettered columns like Excel', () => {
     const sheet = blankSheet('Sheet 2');
     assert.deepEqual(sheet.columns.map(column => column.title).slice(0, 3), ['A', 'B', 'C']);
@@ -49,6 +67,31 @@ describe('editing', () => {
     assert.equal(Object.keys(sheet.cells).length, 0);
     assert.equal(sheet.columns.some(column => column.title === 'Jan'), false);
     assert.deepEqual([0, 25, 26, 27, 51, 52].map(columnLetters), ['A', 'Z', 'AA', 'AB', 'AZ', 'BA']);
+  });
+
+  it('duplicates a sheet with its own ids, after the original', () => {
+    let a = createSheet('Paid', 3);
+    a = setCells(a, [{ row: 0, column: 1, text: 'PAID' }]);
+    a = setFills(a, [0, 0], [1, 1], '#ef4444');
+    a = setAligns(a, [0, 0], [1, 1], 'right');
+    a = setFonts(a, [0, 0], [1, 1], '#0070c0');
+    const b = createSheet('Other', 2);
+    const data = { sheets: [a, b], activeSheetId: b.id };
+    const copy = duplicateSheet(data, a.id);
+    assert.deepEqual(copy.sheets.map(sheet => sheet.name), ['Paid', 'Paid (2)', 'Other']);
+    assert.equal(copy.activeSheetId, copy.sheets[1].id);
+    const twin = copy.sheets[1];
+    assert.equal(twin.rows.length, 3);
+    assert.equal(twin.columns.length, a.columns.length);
+    assert.equal(twin.rows.some(row => a.rows.some(other => other.id === row.id)), false);
+    assert.equal(Object.values(twin.cells)[0], 'PAID');
+    assert.equal(Object.values(twin.fills)[0], '#ef4444');
+    assert.equal(Object.values(twin.aligns)[0], 'right');
+    assert.equal(Object.values(twin.fonts)[0], '#0070c0');
+    assert.equal(Object.keys(twin.cells)[0].split('|')[0], twin.rows[0].id);
+    assert.equal(Object.keys(a.cells)[0].split('|')[0], a.rows[0].id);
+    assert.deepEqual(duplicateSheet(copy, twin.id).sheets.map(sheet => sheet.name), ['Paid', 'Paid (2)', 'Paid (3)', 'Other']);
+    assert.equal(duplicateSheet(data, 'missing'), data);
   });
 
   it('moves, archives and restores sheets', () => {

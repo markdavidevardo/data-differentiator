@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronDown, ChevronUp, Copy, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { cellKey, readableOn, type RegistrySheet } from '../utils/registry';
 import { useEscapeKey } from '../utils/useEscapeKey';
 
@@ -15,6 +15,7 @@ interface SheetTabsProps {
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
   onMove: (id: string, beforeId: string | null) => void;
+  onDuplicate: (id: string) => void;
   onArchive: (id: string) => void;
 }
 
@@ -24,7 +25,7 @@ interface TabMenu {
   y: number;
 }
 
-export function SheetTabs({ sheets, activeId, onSelect, onAdd, onRename, onDelete, onMove, onArchive }: SheetTabsProps) {
+export function SheetTabs({ sheets, activeId, onSelect, onAdd, onRename, onDelete, onMove, onDuplicate, onArchive }: SheetTabsProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
@@ -153,7 +154,7 @@ export function SheetTabs({ sheets, activeId, onSelect, onAdd, onRename, onDelet
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  title={`${sheet.name}. Drag to move, right-click to rename or archive.`}
+                  title={`${sheet.name}. Drag to move, right-click to rename, duplicate or archive.`}
                   onClick={() => onSelect(sheet.id)}
                   onDoubleClick={() => setRenaming(sheet.id)}
                 >
@@ -182,6 +183,7 @@ export function SheetTabs({ sheets, activeId, onSelect, onAdd, onRename, onDelet
       {menu && menuSheet && (
         <div ref={menuBox} className="reg-menu reg-tab-menu" style={{ left: menu.x, top: menu.y }} role="menu" onContextMenu={e => e.preventDefault()}>
           <button type="button" role="menuitem" className="reg-menu-item" onClick={() => { setMenu(null); setRenaming(menu.id); }}><Pencil size={14} />Rename</button>
+          <button type="button" role="menuitem" className="reg-menu-item" onClick={() => { setMenu(null); onDuplicate(menu.id); }}><Copy size={14} />Duplicate sheet</button>
           <button type="button" role="menuitem" className="reg-menu-item" disabled={single} onClick={() => { setMenu(null); onArchive(menu.id); }}><Archive size={14} />Archive sheet</button>
         </div>
       )}
@@ -304,7 +306,7 @@ function ArchiveDialog({ archived, onClose, onRestore, onDelete }: ArchivedSheet
                           const key = cellKey(row.id, column.id);
                           const fill = selected.fills[key];
                           return (
-                            <td key={column.id} className={selected.aligns[key] ? `al-${selected.aligns[key]}` : undefined} style={fill ? { background: fill, color: readableOn(fill) } : undefined}>
+                            <td key={column.id} className={selected.aligns[key] ? `al-${selected.aligns[key]}` : undefined} style={fill || selected.fonts[key] ? { background: fill, color: selected.fonts[key] ?? (fill ? readableOn(fill) : undefined) } : undefined}>
                               {selected.cells[key]}
                             </td>
                           );

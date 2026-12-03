@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.2
+### Added
+- **Duplicate sheet (Registry).** Right-click a sheet tab and choose Duplicate sheet. The copy, with all its contents, colours, alignment and sizes, is placed right after the original and opened. It is named like Excel does, for example Sheet 1 (2). Ctrl+Z removes it.
+- **Font colour (Registry).** A Font button next to Fill changes the text colour of the selected cells, row or column. Click the button to reuse the last colour, or the arrow for the full palette (theme, standard, recent and any custom colour). Automatic goes back to the normal colour. Also in the right-click menu. Font colours are saved, copied with Duplicate sheet, shown in the archive preview and used in the PDF export.
+
+### Changed
+- The selection text in the bottom bar (for example "PAID · COMPANY NAME, row 67") is gone. The bar now shows only short confirmations, the number of rows and columns, and zoom.
+
 ## 2.0.1
 ### Added
 - **Move sheets (Registry).** Drag a sheet tab left or right to change the order, like in Excel. A line shows where it will land. Ctrl+Z puts it back.
